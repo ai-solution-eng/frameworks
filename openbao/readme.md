@@ -1,32 +1,41 @@
-# OpenBao 0.30.8 on AIE
+# OpenBao on Kubernetes
 
-OpenBao (the open-source fork of HashiCorp Vault) stores our application secrets. The deployment enables **two ways** for pods to receive secrets. Both can be used side by side: each one only acts on the pods that ask for it.
+OpenBao (the open-source fork of HashiCorp Vault) stores our application secrets. The deployment offers **three ways** for applications to receive them. They can be used side by side: each one only acts on the resources that ask for it.
 
-| | Agent Injector | CSI (Secrets Store CSI Driver) |
-|---|---|---|
-| How a pod opts in | Annotations on the pod | A `csi:` volume referencing a `SecretProviderClass` |
-| Extra containers in the pod | Yes (init container + sidecar) | No |
-| Where secrets appear | Files in `/vault/secrets/` | Files in the mounted volume (optionally also a K8s `Secret`) |
-| Templating (e.g. `.env`, config files) | Yes | No (one key per file) |
-| Kept up to date | Yes, by the sidecar | Yes, by the driver's rotation (every 2 min) |
+| | Agent Injector | CSI (Secrets Store CSI Driver) | External Secrets Operator (ESO) |
+|---|---|---|---|
+| How it is requested | Annotations on the pod | A `csi:` volume referencing a `SecretProviderClass` | A `SecretStore` + `ExternalSecret` in the namespace |
+| Extra containers in the pod | Yes (init container + sidecar) | No | No |
+| Where secrets appear | Files in `/vault/secrets/` | Files in the mounted volume (optionally also a K8s `Secret`) | A normal Kubernetes `Secret` |
+| Needs a running pod | Yes | Yes | **No** |
+| Templating (e.g. `.env`, config files) | Yes | No (one key per file) | Yes (`target.template`) |
+| Copy stored in etcd | No | Only with `syncSecret` | **Yes** |
+| Kept up to date | Yes, by the sidecar | Yes, by the driver's rotation (every 2 min) | Yes, every `refreshInterval` |
 
-Use one method per pod.
+Which one to use:
+
+- **ESO**: default for apps and third-party Helm charts that expect a Kubernetes `Secret` (`envFrom`, `existingSecret: ...`).
+- **CSI**: secrets as files that never become a Kubernetes `Secret`.
+- **Injector**: rendered config files, or secrets that must be refreshed through a sidecar.
+
+Use one method per application.
 
 ---
 
-## Changes from the upstream chart
+## Changes from the upstream OpenBao chart
 
 The OpenBao Helm chart is vendored in this repository from the official `openbao/openbao` chart. This section lists what differs from the upstream version, so that upgrades can re-apply the same changes.
 
 ### Changed files
 
 - `values.yaml`
-- Server templates that include the new labels
+- Server templates where labels were added
 
 ### Added files
 
 - An Istio `VirtualService` template
 - A `Secret` template with the S3 credentials for the snapshot agent
+- A `Secret` template that generates the static auto-unseal key
 
 ### Detailed changes
 
@@ -40,6 +49,7 @@ Values that differ from the upstream defaults:
 | Raft node ID | `setNodeId: false` | `true` | Stable node name (`openbao-0`) |
 | Disruption budget | Enabled | Disabled | With one replica, the chart sets `maxUnavailable: 0`, which would block every node drain |
 | Server config | Default listener, no telemetry | Adds the `telemetry` blocks (listener + top level) | Exposes Prometheus metrics |
+| Seal | Shamir (manual unseal) | **`seal "static"`** with the key mounted from the `openbao-unseal` Secret (`server.extraVolumes`) | Automatic unseal after restarts |
 | Agent Injector | Enabled | Enabled | Kept on: one of the two ways pods receive secrets |
 | CSI provider | Disabled | **Enabled** | The other way pods receive secrets (with the Secrets Store CSI Driver) |
 | Data storage | Enabled | Enabled, `10Gi`, default StorageClass | Persistent Raft data |
@@ -47,10 +57,9 @@ Values that differ from the upstream defaults:
 | ServiceMonitor | Disabled | **Enabled** (PrometheusRule disabled) | Prometheus scraping via the Prometheus Operator |
 | Snapshot agent | Disabled | **Enabled**: S3 endpoint over plain HTTP, path-style URLs, 14-day retention | Scheduled backups to S3 |
 
-
 #### Server templates
 
-The new label helpers are included in the metadata labels of the chart's resources.
+Our standard labels were added to the metadata labels of the chart's resources.
 
 #### Added: Istio `VirtualService`
 
@@ -58,7 +67,7 @@ Exposes the OpenBao UI and API through the Istio ingress gateway, routing to the
 
 #### Added: snapshot agent S3 credentials `Secret`
 
-A `Secret` named `openbao-s3-credentials` holding `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, referenced by `snapshotAgent.s3CredentialsSecret`.
+A `Secret` named `openbao-snapshot-secret` holding `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, referenced by `snapshotAgent.s3CredentialsSecret`.
 
 > ⚠️ **Not best practice.** As a plain template, the credentials end up in the chart's values or files in Git, readable by anyone with repository access, and they appear in the Helm release history. Better options:
 >
@@ -68,6 +77,34 @@ A `Secret` named `openbao-s3-credentials` holding `AWS_ACCESS_KEY_ID` and `AWS_S
 >
 > Don't store these credentials in OpenBao itself: the backups must keep working when OpenBao is down.
 
+#### Added: static auto-unseal key `Secret`
+
+Generates the 32-byte key used by `seal "static"` on the first install, and reuses it afterwards:
+
+```yaml
+{{- $existing := lookup "v1" "Secret" .Release.Namespace "openbao-unseal" }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openbao-unseal
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{- if $existing }}
+  unseal-1.key: {{ index $existing.data "unseal-1.key" }}
+  {{- else }}
+  unseal-1.key: {{ randBytes 32 }}
+  {{- end }}
+```
+
+- `randBytes 32` produces 32 cryptographically random bytes (base64-encoded).
+- `lookup` reuses the existing key, so `helm upgrade` never replaces it.
+- `helm.sh/resource-policy: keep` stops `helm uninstall` from deleting it.
+
+> ⚠️ `lookup` returns nothing with `helm template`, `--dry-run` and Argo CD, so those renders contain a **new** key. Never apply such a render to a running vault: OpenBao would not unseal after its next restart. Deploy this chart with `helm install` / `helm upgrade` only.
+
 ### Net effect
 
 The chart behaves like upstream OpenBao, plus:
@@ -75,10 +112,157 @@ The chart behaves like upstream OpenBao, plus:
 - **Storage:** single-node Raft instead of file storage, ready to scale out.
 - **Secret delivery:** both the injector and CSI are enabled.
 - **Operations:** metrics for Prometheus, an audit-log volume, and scheduled S3 backups.
+- **Unsealing:** automatic, with a static key generated by the chart.
 - **Platform integration:** our standard labels and an Istio `VirtualService` for access.
 - **Open item:** the S3 credentials Secret should move out of the chart.
 
 When upgrading to a newer upstream chart version, pull the new version, then re-apply the changes listed above. Keeping the customisations in `values.yaml` and separate added templates, rather than editing upstream templates, makes this easier.
+
+---
+
+## Changes from the upstream External Secrets Operator chart
+
+The ESO chart is vendored from the official `external-secrets/external-secrets` chart (`https://charts.external-secrets.io`, also published as `oci://ghcr.io/external-secrets/charts/external-secrets`) and installed in its own namespace, `external-secrets`. ESO is a CNCF project.
+
+### Added files
+
+- `crds/bundle.yaml`: all ESO CRDs as plain YAML, for the **same version** as the chart.
+
+### Why the CRDs are in `crds/`
+
+Upstream, ESO's CRDs are Helm templates owned by the release. That causes two problems: the install fails if the CRDs already exist in the cluster, and `helm uninstall` can delete them, together with every `SecretStore` and `ExternalSecret`.
+
+Helm treats a chart's `crds/` folder differently:
+
+| Action | Behaviour |
+|---|---|
+| `helm install`, CRDs missing | Installed |
+| `helm install`, CRDs already exist | Skipped, no error |
+| `helm uninstall` | CRDs left in place |
+| `helm upgrade` | CRDs **not** updated |
+
+`bundle.yaml` is the project's published CRD bundle (`deploy/crds/bundle.yaml` at the release tag), or the CRDs rendered from the chart with `helm template ... --set installCRDs=true`. It must contain no `{{ }}` template syntax. All 25 CRDs carry the `external-secrets.io/component` label.
+
+**When upgrading ESO**, update the CRDs before the chart, because Helm doesn't:
+
+```bash
+kubectl apply --server-side -f ./charts/external-secrets/crds/bundle.yaml   # the new version's bundle
+helm upgrade external-secrets ./charts/external-secrets -n external-secrets -f values-eso.yaml
+```
+
+### `values.yaml`
+
+| Value | Upstream default | Our value | Why |
+|---|---|---|---|
+| `installCRDs` | `true` | `false` | CRDs come from `crds/bundle.yaml` instead of templates |
+| `crds.create…` | `true` | `true` (unchanged) | Ignored while `installCRDs: false`. Setting them to `false` would also require disabling the matching `process…` controllers. |
+| `leaderElect` | `false` | `true` | Only one controller replica reconciles at a time, including during rolling updates. Required if `replicaCount` > 1. |
+| `vault.enableTokenCache` | `false` | `true` | Reuses the OpenBao token instead of logging in on every sync: fewer logins, fewer leftover tokens, smaller audit log. Role/policy changes apply after the cached token expires (role `ttl`). |
+| `serviceMonitor.enabled` | `false` | `true` | ESO metrics in Prometheus. `additionalLabels` stays empty: our Prometheus (`kubeprom-prometheus`) has an empty `serviceMonitorSelector`, which selects all ServiceMonitors. |
+| `resources` (controller, webhook, certController) | `{}` | Small requests, e.g. `cpu: 10m`, `memory: 64Mi` | Scheduling guarantees |
+| Image repository | `ghcr.io/external-secrets/external-secrets` | Our mirror | Images are mirrored internally. `image.tag` stays `""`, so the tag is the chart's `appVersion`. |
+| `certController.enablePartialCache` | `true` | `true` (unchanged) | The cert-controller only watches CRDs labelled `external-secrets.io/component` instead of every CRD in the cluster. Our bundle has the label. |
+| `bitwarden-sdk-server.enabled` | `false` | `false` (unchanged) | Only needed for Bitwarden Secrets Manager. We use OpenBao through the built-in `vault` provider. |
+
+Values that affect ESO's permissions, kept at their defaults:
+
+- `rbac.serviceAccountTokenCreate: true`: ESO creates tokens for the ServiceAccount named in a `SecretStore` (`serviceAccountRef`). OpenBao roles limit which ServiceAccount and namespace may log in.
+- `scopedRBAC: false`, `scopedNamespace: ""`: ESO watches all namespaces, so each namespace can have its own `SecretStore`.
+
+---
+
+## Initialization and auto-unseal
+
+OpenBao encrypts all its data. At startup it is **sealed** and must decrypt its root key before it can serve requests. This deployment uses the **static seal**: the key that decrypts the root key is the 32-byte `unseal-1.key` stored in the `openbao-unseal` Secret, so OpenBao **unseals itself** on every start.
+
+```mermaid
+flowchart LR
+    start["Pod starts or restarts"]
+    secret[("Secret openbao-unseal<br/>unseal-1.key")]
+    data[("Raft data on the PVC<br/>encrypted root key")]
+    decrypt["OpenBao decrypts the root key<br/>with the static key"]
+    ready["Unsealed and Ready"]
+
+    start --> decrypt
+    secret -- "static key" --> decrypt
+    data -- "encrypted root key" --> decrypt
+    decrypt --> ready
+```
+
+### Initialize (once)
+
+A new vault has to be initialized once, after the first install. Run it from the CLI so the keys are saved straight to a file:
+
+```bash
+kubectl exec -n openbao openbao-0 -- bao operator init -recovery-shares=5 -recovery-threshold=3 -format=json > init.json
+```
+
+`init.json` contains:
+
+```json
+{
+  "unseal_keys_b64": [],
+  "recovery_keys_b64": ["...", "...", "...", "...", "..."],
+  "recovery_keys_shares": 5,
+  "recovery_keys_threshold": 3,
+  "root_token": "s.XXXXXXXX"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `unseal_keys_b64` | Empty: the static key does the unsealing |
+| `recovery_keys_b64` | 5 emergency keys, any 3 needed. They authorize generating a new root token or rekeying. They **cannot unseal** the vault. |
+| `root_token` | First login to the UI (method *Token*, namespace empty) |
+
+Check that it worked:
+
+```bash
+kubectl exec -n openbao openbao-0 -- bao status
+```
+
+Expected: `Initialized: true`, `Sealed: false`, `Seal Type: static`.
+
+> ⚠️ Run `init` **only once**. The keys cannot be shown again: if `init.json` is lost or empty, the vault has to be wiped and initialized again. Initializing from the UI shows the keys only on one page, which is easy to skip.
+
+### Back up the unseal key
+
+The unseal key is the **only** way to unseal this vault and to use its snapshots. The recovery keys cannot replace it. Copy it out of the Secret as **text** (base64):
+
+```bash
+kubectl get secret openbao-unseal -n openbao -o jsonpath='{.data.unseal-1\.key}'
+```
+
+The output is a 44-character base64 string. Store it in a password manager or other offline place.
+
+Don't add `| base64 -d` when copying it: the decoded key is 32 **raw bytes**, not text, so the terminal shows unreadable characters. The base64 text is the same key in a form that can be copied and pasted.
+
+### What to keep offline
+
+| Item | Source | Needed for |
+|---|---|---|
+| Unseal key (base64 text) | `openbao-unseal` Secret | Unsealing, restoring snapshots |
+| Recovery keys | `init.json` | New root token, rekeying |
+| Root token | `init.json` | First login (revoke it once an admin login exists) |
+
+Keep these apart from the S3 credentials, so that one leak doesn't expose both the snapshots and the key that decrypts them. Once they are stored, delete `init.json` from your machine.
+
+### Restoring the Secret from the backup
+
+If the `openbao-unseal` Secret is lost, the pod starts but stays **sealed**. Recreate the Secret from the base64 text:
+
+```bash
+echo '<base64 string>' | base64 -d > unseal-1.key
+kubectl create secret generic openbao-unseal -n openbao --from-file=unseal-1.key=./unseal-1.key
+rm unseal-1.key
+kubectl delete pod -n openbao openbao-0      # restart: it unseals itself
+```
+
+### Day-to-day behaviour
+
+- **Restarts, upgrades, node drains:** OpenBao unseals itself within seconds.
+- **Emergency seal** (UI *Seal* button): the vault stays sealed until the pod is restarted.
+- **Never remove the `seal "static"` block** or change the key in place. Changing seals requires a migration.
 
 ---
 
@@ -207,6 +391,74 @@ sequenceDiagram
 ```
 
 The 20-minute `ttl` only applies to the OpenBao token the provider uses to fetch. When it expires, the provider logs in again. The app can read the mounted file for the whole life of the pod.
+
+---
+
+## How the External Secrets Operator works
+
+```mermaid
+flowchart LR
+    subgraph ns["Application namespace"]
+        sa["ServiceAccount<br/>openbao-reader"]
+        store["SecretStore<br/>(OpenBao address, mount,<br/>auth role)"]
+        es["ExternalSecret<br/>(which secret,<br/>refreshInterval)"]
+        ksecret[("Kubernetes Secret")]
+        pod["App pod<br/>envFrom / volume"]
+    end
+
+    eso["ESO controller<br/>(namespace external-secrets)"]
+    k8sapi["Kubernetes API<br/>(TokenRequest / TokenReview)"]
+    bao["OpenBao"]
+
+    eso -- "reads" --> store
+    eso -- "reads" --> es
+    eso -- "token for SA" --> k8sapi
+    sa -. "identity used by" .-> store
+    eso -- "login + read secret" --> bao
+    bao -- "validates SA token" --> k8sapi
+    eso -- "creates / updates" --> ksecret
+    pod -- "uses" --> ksecret
+```
+
+1. A **`SecretStore`** describes **how to reach OpenBao**: the address, the KV mount, and which Kubernetes auth role and ServiceAccount to log in with. It is namespaced, so each namespace has its own store and its own permissions.
+2. An **`ExternalSecret`** describes **what to fetch**: which secret in the store, which Kubernetes `Secret` to create, and how often to refresh it.
+3. The ESO controller requests a token for the store's ServiceAccount, logs in to OpenBao, reads the secret, and creates or updates the Kubernetes `Secret`.
+4. Pods use that `Secret` like any other, through `envFrom`, `secretKeyRef` or a volume. They need no annotations, volumes or extra containers.
+
+Installing ESO doesn't connect anything to OpenBao. The connection is defined by each `SecretStore`, and ESO validates it when the store is created.
+
+### Process
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant E as ESO controller
+    participant A as Kubernetes API
+    participant B as OpenBao
+
+    Note over E: SecretStore "openbao" created
+    E->>A: TokenRequest for SA openbao-reader
+    A-->>E: Short-lived SA token (JWT)
+    E->>B: Login: auth/kubernetes/login (role eso-test, JWT)
+    B->>A: TokenReview (is this JWT valid?)
+    A-->>B: Valid: SA openbao-reader, ns test-openbao
+    B-->>E: OpenBao token (policy eso-test, ttl 20m)
+    Note over E: SecretStore status: Valid
+
+    Note over E: ExternalSecret "demo-db" created
+    E->>B: GET secret/data/test/demo/db (cached token)
+    B-->>E: {username, password}
+    E->>A: Create Secret demo-db
+    Note over E: ExternalSecret status: SecretSynced
+
+    loop Every refreshInterval (1h)
+        E->>B: GET secret (cached token, or new login if expired)
+        B-->>E: Current value
+        E->>A: Update Secret demo-db if changed
+    end
+```
+
+Pods that read the `Secret` as **environment variables** only see a new value after a restart. Pods that mount it as a **volume** see it after kubelet's sync (about a minute).
 
 ---
 
@@ -451,6 +703,121 @@ DB_PASSWORD=changeme
 ```
 
 Both methods now deliver the same secret: as a single-value file through CSI, and as a rendered `.env` file through the injector. When the secret changes in the UI, the injector's sidecar picks it up on its next periodic re-read (every 5 minutes by default).
+
+### Step 10: Create the ESO policy and role (UI terminal)
+
+ESO logs in with its own ServiceAccount (`openbao-reader`), so it gets its own role. The policy grants the same read access as `test-demo`.
+
+```
+write sys/policies/acl/eso-test policy='path "secret/data/test/demo/*" { capabilities = ["read"] }'
+```
+
+Paste as **one line**:
+
+```
+write auth/kubernetes/role/eso-test bound_service_account_names=openbao-reader bound_service_account_namespaces=test-openbao policies=eso-test ttl=20m
+```
+
+### Step 11: Create the SecretStore
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-reader
+  namespace: test-openbao
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  namespace: test-openbao
+spec:
+  provider:
+    vault:
+      server: http://openbao-active.openbao.svc.cluster.local:8200
+      path: secret
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: eso-test
+          serviceAccountRef:
+            name: openbao-reader
+```
+
+| Field | Meaning |
+|---|---|
+| `provider.vault` | ESO's Vault provider, which works with OpenBao |
+| `server` | The active OpenBao node (`openbao-active` service) |
+| `path` | The KV mount (`secret`), without `data/` |
+| `version` | KV engine version |
+| `auth.kubernetes.mountPath` | Where the Kubernetes auth method is mounted |
+| `auth.kubernetes.role` | The OpenBao role from Step 10 |
+| `serviceAccountRef` | The ServiceAccount ESO logs in as |
+
+The store should show `Valid` / `READY True`: ESO has already logged in to OpenBao successfully.
+
+### Step 12: Create the ExternalSecret
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: demo-db
+  namespace: test-openbao
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao
+    kind: SecretStore
+  target:
+    name: demo-db
+  dataFrom:
+    - extract:
+        key: test/demo/db
+```
+
+| Field | Meaning |
+|---|---|
+| `refreshInterval` | How often ESO re-reads the secret from OpenBao |
+| `secretStoreRef` | Which store (connection) to use |
+| `target.name` | Name of the Kubernetes `Secret` to create |
+| `dataFrom.extract.key` | Path of the secret inside the mount (`test/demo/db`), without `secret/` or `data/`. All its keys (`username`, `password`) are copied. |
+
+To copy only some keys, or rename them, use `data` instead of `dataFrom`:
+
+```yaml
+  data:
+    - secretKey: DB_PASSWORD        # key in the Kubernetes Secret
+      remoteRef:
+        key: test/demo/db
+        property: password          # key in OpenBao
+```
+
+> Use a **new** name for `target.name`. With the default `creationPolicy: Owner`, ESO refuses to take over a Secret it didn't create.
+
+The `ExternalSecret` should show `SecretSynced` / `READY True`, and a Kubernetes `Secret` named `demo-db` now exists. Pods use it like any other Secret:
+
+```yaml
+envFrom:
+  - secretRef:
+      name: demo-db
+```
+
+### Step 13: Verify ESO
+
+```bash
+kubectl get secret demo-db -n test-openbao -o jsonpath='{.data.password}' | base64 -d
+```
+
+Expected output:
+
+```
+changeme
+```
+
+All three methods now deliver the same secret from OpenBao.
 
 ---
 

@@ -711,7 +711,9 @@ server:
   # extraVolumes is a list of extra volumes to mount. These will be exposed
   # to OpenBao in the path `/openbao/userconfig/<name>/`. The value below is
   # an array of objects, examples are shown below.
-  extraVolumes: []
+  extraVolumes:
+    - type: secret
+      name: openbao-unseal 
     # - type: secret (or "configMap")
     #   name: my-secret
     #   path: null # default is `/openbao/userconfig`
@@ -1071,6 +1073,11 @@ server:
           #telemetry {
           #  unauthenticated_metrics_access = "true"
           #}
+        }
+
+        seal "static" {
+          current_key_id = "key-1"
+          current_key    = "file:///openbao/userconfig/openbao-unseal/unseal-1.key"
         }
 
         storage "raft" {

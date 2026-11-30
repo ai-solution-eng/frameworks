@@ -28,4 +28,4 @@ maintainers:
 name: openbao
 sources:
 - https://github.com/openbao/openbao-helm
-version: 0.30.8
+version: 0.30.13
