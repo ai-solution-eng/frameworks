@@ -823,7 +823,7 @@ All three methods now deliver the same secret from OpenBao.
 
 ## Backups: snapshot agent
 
-The deployment also enables the **snapshot agent**, a CronJob that regularly takes a snapshot of all OpenBao data and uploads it to an S3-compatible bucket. Snapshots require OpenBao's **Raft** storage, which this deployment uses.
+The deployment has the snapshot agent switched off by the default.  It can be enabled if needed. The **snapshot agent**, a CronJob that regularly takes a snapshot of all OpenBao data and uploads it to an S3-compatible bucket. Snapshots require OpenBao's **Raft** storage, which this deployment uses.
 
 ```mermaid
 flowchart LR

@@ -1580,7 +1580,7 @@ extraObjects: []
 # Snapshot Agent Configuration
 snapshotAgent:
   # whether or not to enable the snapshot agent cronjob
-  enabled: true
+  enabled: false
   # Extra labels to attach to the snapshot agent CronJob
   # This should be a YAML map of the labels to apply to the CronJob
   extraLabels: {}
@@ -1633,11 +1633,11 @@ snapshotAgent:
 
   # configuration for the snapshot agent
   config:
-    s3Host: "10.10.33.24:9000"
+    s3Host: "<IP>:<PORT> OR <DOMAIN>"
     s3Bucket: "openbao-snapshots"
     s3Uri: "s3://openbao-snapshots"
     s3ExpireDays: "5"
-    s3cmdExtraFlag: "-v --no-ssl --host-bucket=10.10.33.24:9000"
+    s3cmdExtraFlag: "-v --no-ssl --host-bucket=<IP>:<PORT> OR <DOMAIN>"
     # The path of the Kubernetes authentication backend in OpenBao (e.g. `kubernetes`)
     baoAuthPath: "kubernetes"
     # OpenBao role to use to create the snapshot
