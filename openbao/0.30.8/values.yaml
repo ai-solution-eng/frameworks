@@ -10,11 +10,15 @@ ezua:
     endpoint: "openbao.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
   authorizationPolicy:
-    namespace: "istio-system"
     providerName: "oauth2-proxy"
     matchLabels:
-      app: "openbao"
-    include: false
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: openbao
+    paths:
+    - "/ui"
+    - "/ui/*"
+    - "/"
+    enabled: true
   selfSignedCert: true
 
 global:

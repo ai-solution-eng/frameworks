@@ -37,6 +37,9 @@ spec:
   template:
     metadata:
       labels:
+        {{- if .Values.ezua.authorizationPolicy.enabled }}
+        sidecar.istio.io/inject: "true"
+        {{- end }}
         helm.sh/chart: {{ template "openbao.chart" . }}
         app.kubernetes.io/name: {{ template "openbao.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
