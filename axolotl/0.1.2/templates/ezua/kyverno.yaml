@@ -1,0 +1,37 @@
+{{- if .Values.ezua.kyverno.enabled }}
+# PCAI treats resources labelled hpe-ezua/type: vendor-service as a platform
+# application, which is what puts the endpoint behind the platform's SSO and
+# shows it as a tile. The policy is a pre-install hook so the labels are in
+# place before the Deployment is created.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: {{ printf "add-vendor-app-labels-%s-%s" .Release.Name .Chart.Name }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+    policies.kyverno.io/title: Add vendor-service labels to Axolotl resources
+    policies.kyverno.io/description: >-
+      Labels the Axolotl MCP server resources so PCAI recognises them as a
+      vendor service and fronts the endpoint with platform SSO.
+spec:
+  background: false
+  rules:
+    - name: add-vendor-app-labels
+      match:
+        any:
+          - resources:
+              namespaces:
+                - {{ .Release.Namespace }}
+              kinds:
+                - Pod
+                - Deployment
+                - Service
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            labels:
+              "hpe-ezua/type": vendor-service
+              "hpe-ezua/app": {{ .Chart.Name }}
+{{- end }}

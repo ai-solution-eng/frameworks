@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "axolotl.fullname" . }}-mcp
+  labels:
+    {{- include "axolotl.labels" . | nindent 4 }}
+    component: mcp
+spec:
+  replicas: {{ .Values.mcp.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      component: mcp
+  template:
+    metadata:
+      labels:
+        {{- include "axolotl.labels" . | nindent 8 }}
+        component: mcp
+        # AIE treats pods with this label as a platform vendor service, which
+        # is what puts the endpoint behind the platform's SSO.
+        hpe-ezua/type: vendor-service
+    spec:
+      serviceAccountName: {{ include "axolotl.fullname" . }}
+      {{- with .Values.images.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: mcp
+          image: "{{ .Values.images.mcp.repository }}:{{ .Values.images.mcp.tag }}"
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.mcp.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.mcp.port | quote }}
+            - name: AXOLOTL_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: TRAINER_IMAGE
+              value: "{{ .Values.images.trainer.repository }}:{{ .Values.images.trainer.tag }}"
+            - name: PVC_NAME
+              value: {{ include "axolotl.pvcName" . }}
+            - name: HF_SECRET_NAME
+              value: {{ include "axolotl.hfSecret" . }}
+            - name: S3_SECRET_NAME
+              value: {{ include "axolotl.s3Secret" . }}
+            - name: GPU_RESOURCE
+              value: {{ .Values.gpu.resourceName | quote }}
+            - name: GPU_NODE_SELECTOR
+              value: {{ .Values.gpu.nodeSelector | quote }}
+            - name: MAX_GPUS_PER_RUN
+              value: {{ .Values.gpu.maxGpusPerRun | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.s3.bucket | quote }}
+            - name: S3_PREFIX
+              value: {{ .Values.s3.prefix | quote }}
+            - name: S3_ENDPOINT_URL
+              value: {{ .Values.s3.endpointUrl | quote }}
+            - name: S3_INSECURE_HTTPS
+              value: {{ .Values.s3.insecureHttps | quote }}
+            - name: MLIS_BASE_URL
+              value: {{ .Values.mlis.baseUrl | quote }}
+            - name: MLIS_NAMESPACE
+              value: {{ .Values.mlis.namespace | quote }}
+            - name: MLIS_REGISTRY_NAME
+              value: {{ .Values.mlis.registryName | quote }}
+            - name: SERVING_IMAGE
+              value: {{ .Values.mlis.servingImage | quote }}
+            - name: MLIS_VERIFY_TLS
+              value: {{ .Values.mlis.verifyTls | quote }}
+          envFrom:
+            # S3 credentials, so the MCP server can create the MLIS registry.
+            - secretRef:
+                name: {{ include "axolotl.s3Secret" . }}
+                optional: true
+            - secretRef:
+                name: {{ include "axolotl.mlisSecret" . }}
+                optional: true
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          # /healthz is a plain HTTP route on the MCP server. A TCP probe would
+          # pass even if the app were failing to serve, so probe HTTP.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30

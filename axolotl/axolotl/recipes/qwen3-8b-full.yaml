@@ -1,0 +1,58 @@
+# Qwen3-8B full fine-tune on 2-4 H200 with DeepSpeed ZeRO-3.
+#
+# Why full rather than LoRA: this tier is the distillation student and the
+# smoke test. Full weights absorb a narrow task more completely than an
+# adapter, and the run is short enough to validate the whole pipeline
+# (preprocess -> train -> merge-skip -> S3 -> MLIS) before a long run.
+#
+# ZeRO-3 shards optimizer state, gradients and parameters: 8B full FT needs
+# roughly 16 GB weights + 32 GB Adam state + gradients, comfortable on 2 GPUs.
+#
+# Tier: smoke test / student. Default use case: maths reasoning (GSM8K).
+base_model: Qwen/Qwen3-8B
+
+load_in_8bit: false
+load_in_4bit: false
+strict: false
+
+datasets:
+  - path: openai/gsm8k
+    name: main
+    type: alpaca
+    field_instruction: question
+    field_output: answer
+
+dataset_prepared_path: /workspace/data/cache/qwen3-8b-full
+val_set_size: 0.05
+output_dir: /workspace/data/runs/PLACEHOLDER/out
+
+sequence_len: 2048
+sample_packing: true
+eval_sample_packing: false
+pad_to_sequence_len: true
+
+# No adapter key: this is a full fine-tune, so the entrypoint skips merge-lora.
+
+gradient_accumulation_steps: 2
+micro_batch_size: 4
+num_epochs: 3
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.00002
+warmup_ratio: 0.03
+weight_decay: 0.01
+
+bf16: auto
+tf32: true
+flash_attention: true
+gradient_checkpointing: true
+
+logging_steps: 10
+evals_per_epoch: 2
+saves_per_epoch: 1
+save_total_limit: 1
+
+# DeepSpeed and FSDP are mutually exclusive; ZeRO-3 suits full fine-tuning.
+deepspeed: deepspeed_configs/zero3_bf16.json
+
+special_tokens: {}

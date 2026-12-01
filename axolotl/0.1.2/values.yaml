@@ -1,0 +1,104 @@
+# Axolotl on PCAI / AI Essentials 1.12.1
+#
+# Training runs as one Kubernetes Job per run, launched by the MCP server that
+# this chart deploys. Open WebUI is deliberately NOT part of this chart: point
+# an existing Open WebUI at the MCP endpoint below.
+
+# --- Images (Docker Hub, caovd namespace) ----------------------------------
+images:
+  trainer:
+    repository: caovd/axolotl-trainer
+    tag: "0.1.0"
+  mcp:
+    repository: caovd/axolotl-mcp
+    tag: "0.1.0"
+  # Pulled fresh on every rebuild: reusing a tag with IfNotPresent leaves
+  # stale pods behind.
+  pullPolicy: Always
+  pullSecrets: []
+
+# --- GPU scheduling ---------------------------------------------------------
+gpu:
+  resourceName: nvidia.com/gpu
+  # The H200 nodes are two NVLink islands of 4 GPUs bridged by PCIe, so a run
+  # that spans islands loses most of its all-reduce bandwidth. Cap runs at one
+  # island. Raise to 8 once the fully NVLinked B300 nodes are in.
+  maxGpusPerRun: 4
+  # Pin runs to a GPU model, e.g. nvidia.com/gpu.product=NVIDIA-H200.
+  nodeSelector: ""
+
+# --- Storage ----------------------------------------------------------------
+storage:
+  # Empty uses the PCAI default StorageClass.
+  storageClass: ""
+  size: 2Ti
+  accessMode: ReadWriteMany
+  # NOTE: there is deliberately no bind-wait hook here. The gl4f-filesystem
+  # bind race only bites when a pod scheduled AT INSTALL TIME mounts the claim,
+  # and nothing in this chart does: the MCP server does not mount the PVC, and
+  # training Jobs are created on demand minutes or hours later, by which point
+  # the claim is long bound. A post-install hook Job that fails to report
+  # completion leaves the release in pending-install and the PCAI tile stuck at
+  # "installing". See porting.md note 5 before adding one.
+
+# --- Hugging Face -----------------------------------------------------------
+huggingface:
+  # Needed only for gated models such as Llama 3.3. Leave blank and create the
+  # Secret out of band if you would rather not put the token in values.
+  token: ""
+  existingSecret: ""
+
+# --- S3 handoff to MLIS -----------------------------------------------------
+# A PVC cannot be mounted across namespaces, so trained models reach MLIS
+# through object storage instead.
+s3:
+  bucket: ""
+  prefix: axolotl
+  # PCAI's in-cluster MinIO, e.g. http://minio.minio.svc.cluster.local:9000
+  endpointUrl: ""
+  accessKey: ""
+  secretKey: ""
+  # Reuse the platform's existing MinIO Secret instead of the keys above.
+  # It must carry AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+  existingSecret: ""
+  insecureHttps: true
+
+# --- MLIS -------------------------------------------------------------------
+mlis:
+  # e.g. https://mlis.pcai.example.net
+  baseUrl: ""
+  # Deployments land in the project-user namespace, not this chart's.
+  namespace: ""
+  registryName: axolotl-s3
+  servingImage: vllm/vllm-openai:v0.11.2
+  # Auth: a bearer token is preferred on SSO clusters. Fall back to
+  # username/password, which is what the standalone MLIS docs describe.
+  token: ""
+  username: ""
+  password: ""
+  existingSecret: ""
+  verifyTls: true
+
+# --- MCP server -------------------------------------------------------------
+mcp:
+  replicas: 1
+  port: 8000
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { cpu: "1", memory: 2Gi }
+
+# --- PCAI endpoint ----------------------------------------------------------
+ezua:
+  virtualService:
+    enabled: true
+    # IMPORTANT - replace ${DOMAIN_NAME} with your PCAI domain at deploy time.
+    # Open WebUI then connects to https://<endpoint>/mcp
+    endpoint: "axolotl.${DOMAIN_NAME}"
+    istioGateway: "istio-system/ezaf-gateway"
+    # MCP streamable HTTP is long-lived. The Istio CRD on AIE 1.12.1 rejects
+    # "0s", so this must be a real duration.
+    timeout: 86400s
+  kyverno:
+    # Labels the release's resources hpe-ezua/type: vendor-service so PCAI
+    # fronts the endpoint with platform SSO.
+    enabled: true

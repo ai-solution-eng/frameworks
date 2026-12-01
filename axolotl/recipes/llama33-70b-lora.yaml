@@ -1,0 +1,64 @@
+# Llama 3.3 70B LoRA on 4x H200 (one full NVLink island).
+#
+# Why 4 GPUs: 70B bf16 weights are ~140 GB, which does not fit on one H200 with
+# room to train. This is the headline multi-GPU run: FSDP2 shards the weights
+# across all 4 GPUs inside a single NVLink island, so all-reduce never crosses
+# the PCIe bridge between islands.
+#
+# Tier: headline. Default use case: tool calling (xLAM), BFCL accuracy.
+# Gated model: needs HF_TOKEN from the chart's Secret.
+base_model: meta-llama/Llama-3.3-70B-Instruct
+
+load_in_8bit: false
+load_in_4bit: false
+strict: false
+
+datasets:
+  - path: Beryex/xlam-function-calling-60k-sharegpt
+    type: chat_template
+
+dataset_prepared_path: /workspace/data/cache/llama33-70b-lora
+val_set_size: 0.02
+output_dir: /workspace/data/runs/PLACEHOLDER/out
+
+sequence_len: 4096
+sample_packing: true
+eval_sample_packing: false
+pad_to_sequence_len: true
+
+adapter: lora
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target_linear: true
+
+gradient_accumulation_steps: 8
+micro_batch_size: 1
+num_epochs: 1
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.00005
+warmup_ratio: 0.03
+weight_decay: 0.0
+
+bf16: auto
+tf32: true
+flash_attention: true
+gradient_checkpointing: true
+
+logging_steps: 10
+evals_per_epoch: 1
+saves_per_epoch: 1
+save_total_limit: 2
+
+fsdp_version: 2
+fsdp_config:
+  offload_params: false
+  cpu_ram_efficient_loading: true
+  auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  transformer_layer_cls_to_wrap: LlamaDecoderLayer
+  state_dict_type: FULL_STATE_DICT
+  reshard_after_forward: true
+
+special_tokens:
+  pad_token: <|finetune_right_pad_id|>

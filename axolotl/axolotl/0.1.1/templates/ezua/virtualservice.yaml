@@ -1,0 +1,26 @@
+{{- if .Values.ezua.virtualService.enabled }}
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: {{ include "axolotl.fullname" . }}
+  labels:
+    {{- include "axolotl.labels" . | nindent 4 }}
+spec:
+  hosts:
+    - {{ .Values.ezua.virtualService.endpoint | quote }}
+  gateways:
+    - {{ .Values.ezua.virtualService.istioGateway | quote }}
+  http:
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: {{ include "axolotl.fullname" . }}-mcp.{{ .Release.Namespace }}.svc.cluster.local
+            port:
+              number: {{ .Values.mcp.port }}
+      # MCP streamable HTTP holds the connection open for the length of a tool
+      # call. The Istio CRD on AIE 1.12.1 rejects "0s" here, so set a long
+      # explicit duration instead.
+      timeout: {{ .Values.ezua.virtualService.timeout }}
+{{- end }}

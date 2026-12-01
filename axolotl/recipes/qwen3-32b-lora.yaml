@@ -1,0 +1,68 @@
+# Qwen3-32B LoRA on 2x H200 (one NVLink island).
+#
+# Why 2 GPUs: 32B bf16 weights are ~64 GB, so a single H200 (141 GB) could hold
+# them but leaves little room for activations at 4k context. Sharding with FSDP2
+# across 2 GPUs keeps headroom for sample packing and a real batch size.
+#
+# Tier: mid. Default use case: text-to-SQL (Spider), execution accuracy.
+base_model: Qwen/Qwen3-32B
+
+load_in_8bit: false
+load_in_4bit: false
+strict: false
+
+# --- Dataset --------------------------------------------------------------
+# Overridable per run with AXOLOTL_OVERRIDE_DATASETS (JSON list).
+datasets:
+  - path: xlangai/spider
+    type: alpaca
+    field_instruction: question
+    field_output: query
+
+dataset_prepared_path: /workspace/data/cache/qwen3-32b-lora
+val_set_size: 0.05
+output_dir: /workspace/data/runs/PLACEHOLDER/out
+
+sequence_len: 4096
+sample_packing: true
+eval_sample_packing: false
+pad_to_sequence_len: true
+
+# --- LoRA -----------------------------------------------------------------
+adapter: lora
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target_linear: true
+
+# --- Schedule -------------------------------------------------------------
+gradient_accumulation_steps: 4
+micro_batch_size: 2
+num_epochs: 2
+optimizer: adamw_torch_fused
+lr_scheduler: cosine
+learning_rate: 0.0001
+warmup_ratio: 0.03
+weight_decay: 0.0
+
+bf16: auto
+tf32: true
+flash_attention: true
+gradient_checkpointing: true
+
+logging_steps: 10
+evals_per_epoch: 2
+saves_per_epoch: 1
+save_total_limit: 2
+
+# --- Sharding: FSDP2 across the 2 GPUs ------------------------------------
+fsdp_version: 2
+fsdp_config:
+  offload_params: false
+  cpu_ram_efficient_loading: true
+  auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  transformer_layer_cls_to_wrap: Qwen3DecoderLayer
+  state_dict_type: FULL_STATE_DICT
+  reshard_after_forward: true
+
+special_tokens: {}

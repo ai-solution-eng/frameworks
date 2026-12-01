@@ -1,0 +1,42 @@
+{{- if .Values.storage.waitForBind }}
+# The gl4f-filesystem provisioner on PCAI needs the claim to bind before a pod
+# is scheduled onto it. Where the StorageClass volumeBindingMode cannot be
+# changed, a short pre-install Job gives the bind time to settle.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "axolotl.fullname" . }}-pvc-wait
+  labels:
+    {{- include "axolotl.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "axolotl.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: wait
+          image: {{ .Values.storage.waitImage }}
+          command:
+            - sh
+            - -c
+            - |
+              echo "waiting for {{ include "axolotl.pvcName" . }} to bind"
+              sleep {{ .Values.storage.waitSeconds }}
+              mkdir -p /workspace/data/runs /workspace/data/cache /workspace/data/hf
+              echo "ready: $(ls -d /workspace/data/*)"
+          volumeMounts:
+            - name: data
+              mountPath: /workspace/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "axolotl.pvcName" . }}
+{{- end }}

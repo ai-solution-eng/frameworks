@@ -1,0 +1,5 @@
+dist/
+.git/
+*.tgz
+__pycache__/
+*.pyc

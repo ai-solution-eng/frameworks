@@ -1,0 +1,49 @@
+====================================================================
+  Axolotl has been deployed on PCAI
+====================================================================
+
+Release   : {{ .Release.Name }}
+Namespace : {{ .Release.Namespace }}
+Trainer   : {{ .Values.images.trainer.repository }}:{{ .Values.images.trainer.tag }}
+MCP server: {{ .Values.images.mcp.repository }}:{{ .Values.images.mcp.tag }}
+
+{{- if .Values.ezua.virtualService.enabled }}
+
+Connect Open WebUI to the MCP endpoint:
+
+  https://{{ .Values.ezua.virtualService.endpoint }}/mcp
+
+NOTE: Replace ${DOMAIN_NAME} with your actual PCAI domain during
+      deployment via the Import Framework values editor.
+{{- else }}
+
+Port-forward to reach the MCP server locally:
+
+  kubectl port-forward svc/{{ include "axolotl.fullname" . }}-mcp {{ .Values.mcp.port }}:{{ .Values.mcp.port }} -n {{ .Release.Namespace }}
+  Then point an MCP client at http://localhost:{{ .Values.mcp.port }}/mcp
+{{- end }}
+
+Training
+  Storage        : {{ .Values.storage.size }} on {{ if .Values.storage.storageClass }}{{ .Values.storage.storageClass }}{{ else }}the default StorageClass{{ end }}
+  Max GPUs / run : {{ .Values.gpu.maxGpusPerRun }}
+  GPU selector   : {{ if .Values.gpu.nodeSelector }}{{ .Values.gpu.nodeSelector }}{{ else }}any GPU node{{ end }}
+
+  Each run is its own Kubernetes Job. The H200 nodes are two NVLink islands of
+  4 GPUs bridged by PCIe, so runs are capped at one island. Raise
+  gpu.maxGpusPerRun to 8 once fully NVLinked B300 nodes are available.
+
+Serving
+{{- if .Values.mlis.baseUrl }}
+  MLIS         : {{ .Values.mlis.baseUrl }}
+  Namespace    : {{ .Values.mlis.namespace | default "NOT SET - deploy_model will fail" }}
+  S3 bucket    : {{ .Values.s3.bucket | default "NOT SET - deploy_model will fail" }}
+{{- else }}
+  MLIS is not configured: set mlis.baseUrl, mlis.namespace and the s3.* values
+  to enable the deploy_model tool. Training works without them.
+{{- end }}
+
+First steps
+  1. Ask the agent to run cluster_gpus, to confirm GPU capacity and topology.
+  2. Run list_recipes to see the three tiers.
+  3. Smoke test with qwen3-8b-full at num_epochs=0.1 before a long run.
+====================================================================

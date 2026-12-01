@@ -1,0 +1,28 @@
+apiVersion: v2
+name: axolotl
+description: >-
+  Axolotl - YAML-native fine-tuning for LLMs, built around multi-GPU training
+  with FSDP2 and DeepSpeed. Packaged for HPE Private Cloud AI (PCAI) via the
+  Import Framework, driven over MCP from an existing Open WebUI and serving
+  trained models through MLIS.
+type: application
+# The AIE Import Framework requires a strict MAJOR.MINOR.PATCH version:
+# build metadata such as +pcai.1 is rejected.
+version: 0.1.2
+appVersion: "0.21.0"
+keywords:
+  - llm
+  - fine-tuning
+  - lora
+  - qlora
+  - multi-gpu
+  - fsdp
+  - deepspeed
+  - mcp
+  - machine-learning
+  - pcai
+home: https://docs.axolotl.ai
+sources:
+  - https://github.com/axolotl-ai-cloud/axolotl
+maintainers:
+  - name: PCAI-Porting
