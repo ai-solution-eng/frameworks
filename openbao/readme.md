@@ -839,7 +839,35 @@ flowchart LR
 
 Each run creates a **new** file named after its date and time (for example `bao_2026-11-30-1711.snapshot`). Files older than the retention period (14 days) are deleted automatically. Snapshots are encrypted by OpenBao and can only be used with this vault's unseal keys.
 
-### Step 1: Create the bucket
+### Step 1: Enable and configure the agent
+
+The snapshot agent is disabled by default. Set `snapshotAgent.enabled: true` in the Helm values used to install or upgrade the chart. Configure the S3 endpoint, bucket, URI, and retention for your S3 provider; for example:
+
+```yaml
+snapshotAgent:
+  enabled: true
+  s3CredentialsSecret: openbao-snapshot-secret
+  config:
+    s3Host: "<S3_ENDPOINT>"
+    s3Bucket: "openbao-snapshots"
+    s3Uri: "s3://openbao-snapshots"
+    s3ExpireDays: "14"
+```
+
+Replace `<S3_ENDPOINT>` with the endpoint for your S3-compatible service. If that S3 service (for example, MinIO) is reachable at an IP and port over plain HTTP, set `s3Host` to that `IP:PORT` and add `--no-ssl` and `--host-bucket` with the same endpoint to `s3cmdExtraFlag`:
+
+```yaml
+snapshotAgent:
+  config:
+    s3Host: "192.0.2.10:9000"
+    s3cmdExtraFlag: "-v --no-ssl --host-bucket=192.0.2.10:9000"
+```
+
+Replace the example address with your service's IP and port. For an HTTPS endpoint, omit `--no-ssl`; keep `--host-bucket` set to the endpoint when using an IP address.
+
+The chart's `0.30.8/templates/added/snapshot-secret.yaml` template contains placeholder credentials. Before deploying this template, replace `<ACCESS_KEY_ID>` and `<SECRET_ACCESS_KEY>` with the access key ID and secret access key issued for the snapshot bucket. The template uses Kubernetes `stringData`, so enter the values as plain text (do not base64-encode them). Keep the Secret name `openbao-snapshot-secret` in sync with `snapshotAgent.s3CredentialsSecret`, and make sure its namespace matches the Helm release namespace. Never commit real credentials to Git. For a Secret provisioned outside the chart, do not render this template; if credentials must be managed in Git, encrypt them.
+
+### Step 2: Create the bucket
 
 The agent only uploads files. It does **not** create the bucket, so create it once beforehand.
 
@@ -858,7 +886,7 @@ The credentials used by the snapshot agent only need these permissions on that b
 | `GetObject`, `ListBucket` | Listing existing snapshots |
 | `DeleteObject` | Removing snapshots older than the retention period |
 
-### Step 2: Create the policy (UI terminal)
+### Step 3: Create the policy (UI terminal)
 
 ```
 write sys/policies/acl/snapshot policy='path "sys/storage/raft/snapshot" { capabilities = ["read"] }'
@@ -872,7 +900,7 @@ path "sys/storage/raft/snapshot" {
 }
 ```
 
-### Step 3: Create the role (UI terminal)
+### Step 4: Create the role (UI terminal)
 
 Paste it as **one line**:
 
@@ -889,7 +917,7 @@ write auth/kubernetes/role/snapshot bound_service_account_names=openbao-snapshot
 
 The role name must be `snapshot`, matching the role the agent is configured to log in with.
 
-### Step 4: Verify
+### Step 5: Verify
 
 After the next scheduled run (every 15 minutes), open the `openbao-snapshots` bucket in the S3 console. A new `bao_<date>-<time>.snapshot` file should appear after each run.
 
