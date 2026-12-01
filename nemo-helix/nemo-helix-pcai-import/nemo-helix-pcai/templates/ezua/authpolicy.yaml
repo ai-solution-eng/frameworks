@@ -1,0 +1,32 @@
+{{/*
+Optional AIE SSO gating at the Istio gateway, disabled by default.
+
+NeMo Helix authenticates users itself through its Envoy proxy against the same
+Keycloak realm, so enabling this puts two OIDC gatekeepers in the path. Turn it
+on only if AIE requires it for the application tile to work.
+
+If you do enable it and the `nemo` CLI starts getting bounced to a login page,
+add a rule that exempts requests carrying an Authorization header.
+
+Shape follows the standard Istio CUSTOM-provider AuthorizationPolicy. If the
+HPE BYOA repo's ezua/authpolicy.yaml differs, prefer theirs.
+*/}}
+{{- if .Values.ezua.authorizationPolicy.enabled }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ .Release.Name }}-auth-policy
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml .Values.ezua.authorizationPolicy.matchLabels | nindent 6 }}
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint | quote }}
+{{- end }}

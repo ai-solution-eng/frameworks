@@ -1,0 +1,54 @@
+# AIE import descriptor for NeMo Helix.
+#
+# The placeholders below are substituted by the EzApp controller ONLY because
+# they appear here in spec.values. A placeholder present only in the chart's own
+# values.yaml is left as literal text.
+apiVersion: ezconfig.hpe.ezaf.com/v1alpha1
+kind: EzAppConfig
+metadata:
+  name: ezappconfig-nemo-helix
+  labels:
+    # Required for AIE to show this as an imported application.
+    hpe-ezua/imported-app: "true"
+spec:
+  # Must equal Chart.yaml name
+  name: nemo-helix-pcai
+  # Must stay "nemo-helix": the chart derives service and PVC names from the
+  # release name, and values.yaml hardcodes nemo-helix-envoy and
+  # nemo-helix-core-storage to match.
+  releaseName: nemo-helix
+  # Must equal Chart.yaml version
+  chartVersion: 0.3.2
+  install: true
+  description: NVIDIA NeMo Helix with Studio for UI-driven LLM fine-tuning
+  label: NeMo Helix
+  category: dataScience
+  backoffLimit: 2
+  options:
+    namespace: nemo-helix
+    create-namespace: "true"
+    wait: "true"
+    # The platform alone needs ~10 min to pull images and start, so 15m is tight.
+    timeout: 30m
+    debug: "true"
+  # Only lines that carry an AIE placeholder belong here. Everything else lives
+  # in the chart's own values.yaml, because this block overrides it at import
+  # time - notably admin_email, which is set in values.yaml alone.
+  values: |
+    nemo-helix:
+      platformConfig:
+        platform:
+          advertised_base_url: "https://nemo-helix.${DOMAIN_NAME}"
+        auth:
+          oidc:
+            issuer: "https://keycloak.${DOMAIN_NAME}/realms/UA"
+            client_id: "${OIDC_CLIENT_ID}"
+    ezua:
+      oidc:
+        client_id: "${OIDC_CLIENT_ID}"
+        client_secret: "${OIDC_CLIENT_SECRET}"
+        domain: "${OIDC_DOMAIN}"
+      domainName: "${DOMAIN_NAME}"
+      virtualService:
+        endpoint: "nemo-helix.${DOMAIN_NAME}"
+        istioGateway: "istio-system/ezaf-gateway"

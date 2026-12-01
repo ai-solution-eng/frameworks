@@ -1,0 +1,44 @@
+{{/*
+Post-install check that the shared PVC bound and is writable.
+
+The PVC is created by the nemo-helix subchart as <fullname>-core-storage, so a
+pre-install hook cannot mount it. This is therefore a check, not a fix: if it
+fails on the PCAI provisioner bind race, set the StorageClass volumeBindingMode
+to Immediate or re-run the install.
+*/}}
+{{- if .Values.pvcCheck.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-pvc-check
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hpe-ezua.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "hpe-ezua.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: check
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - 'touch /data/.pcai-write-check && rm -f /data/.pcai-write-check && echo "shared PVC is bound and writable"'
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.pvcCheck.pvcName }}
+{{- end }}

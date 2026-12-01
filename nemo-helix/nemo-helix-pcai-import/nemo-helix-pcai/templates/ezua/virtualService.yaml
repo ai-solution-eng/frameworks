@@ -1,0 +1,38 @@
+{{/*
+AIE application endpoint. The EzApp controller parses the
+ezua.virtualService section strictly, so keep those value names as they are.
+
+Backend: with platformConfig.auth.enabled: true and envoyProxy.enabled (chart
+default true), the chart's own nemo-helix.ingressBackendService helper resolves
+to <fullname>-envoy. Routing straight to <fullname>-api would bypass NeMo
+Helix's auth gateway.
+
+The single "/" prefix covers every path the chart's own ingress lists:
+/studio (the Studio UI), /apis, /cluster-info, /status, /openapi.json,
+/health/ready and /health/live. Studio probes /health/live before it renders,
+so if this is ever split into explicit routes, include those paths.
+*/}}
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: {{ .Release.Name }}-vs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hpe-ezua.labels" . | nindent 4 }}
+spec:
+  gateways:
+    - {{ .Values.ezua.virtualService.istioGateway }}
+  hosts:
+    - {{ .Values.ezua.virtualService.endpoint | quote }}
+  http:
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: {{ printf "%s.%s.svc.cluster.local" .Values.backend.service .Release.Namespace }}
+            port:
+              number: {{ .Values.backend.port }}
+      # Explicit value, never "0s" - that is invalid and breaks long-lived
+      # connections (Studio job log streaming).
+      timeout: 86400s

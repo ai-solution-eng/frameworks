@@ -1,0 +1,2866 @@
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api/api-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-api
+  labels:
+    app.kubernetes.io/component: "nhx-api"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/clickhouse/clickhouse-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-clickhouse
+  labels:
+    app.kubernetes.io/component: clickhouse
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: false
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/controller-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-core-controller
+  labels:
+    app.kubernetes.io/component: "nhx-core-controller"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/jobs-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-jobs
+  labels:
+    app.kubernetes.io/component: nhx-core-jobs
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/postgres/postgres-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-postgres
+  labels:
+    app.kubernetes.io/component: postgres
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/proxy/envoy-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-envoy
+  labels:
+    app.kubernetes.io/component: nhx-envoy
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/clickhouse/clickhouse-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nemo-helix-clickhouse
+  labels:
+    app.kubernetes.io/component: clickhouse
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+type: Opaque
+data:
+  password: "ZHZmRGdIajlQUUkwUHZsVDN5OVRhaVAzbUVyQVJuMXE="
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/models-files-auth-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nemo-helix-models-files-token
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+type: Opaque
+stringData:
+  # Placeholder for NIMCache when pulling from Files service HF-compatible API (FILES_SERVICE / FILES_SERVICE_SFT).
+  # Files acts as pull-through; this value is used for auth to the platform, not to Hugging Face directly.
+  HF_TOKEN: "service:models"
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/postgres/postgres-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nemo-helix-postgres
+  labels:
+    app.kubernetes.io/component: postgres
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+type: Opaque
+stringData:
+  password: "nemo"
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/platform-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nemo-helix-config
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+data:
+  config.yaml: |
+    
+    auth:
+      admin_email: daniel.cao@hpe.com
+      bundle_cache_seconds: 5
+      enabled: true
+      oidc:
+        client_id: ${OIDC_CLIENT_ID}
+        enabled: true
+        issuer: https://keycloak.${DOMAIN_NAME}/realms/UA
+      policy_data_refresh_interval: 5
+      policy_decision_point_base_url: http://nemo-helix-api:8080
+      policy_decision_point_provider: embedded
+    automodel:
+      default_training_execution_profile: default
+    customizer: {}
+    data_designer:
+      model_provider_registry:
+        default: mock
+        providers:
+        - endpoint: http://localhost:8000
+          name: mock
+    deployments:
+      default_executor: local-k8s
+      executors:
+      - backend: k8s
+        config:
+          default_namespace: nemo-helix
+        name: local-k8s
+    entities:
+      backend: sqlalchemy
+    evals:
+      allow_insecure_cloudpickle_metrics: false
+    files:
+      default_storage_config:
+        path: /vol/files
+        type: local
+    garak: {}
+    guardrails: {}
+    inference_gateway: {}
+    jobs:
+      executor_defaults:
+        kubernetes_job:
+          env:
+            NEMO_EVALS_ALLOW_INSECURE_CLOUDPICKLE_METRICS: "false"
+          launcher_image: nvcr.io/nvidia/nemo-helix/nhx-api:0.10.0
+          max_active_jobs: 500
+          pod_security_context: {}
+          service_account_name: nemo-helix-jobs
+          storage:
+            pvc_name: nemo-helix-core-storage
+            volume_permissions_image: docker.io/library/busybox:stable
+        volcano_job:
+          env:
+            NEMO_EVALS_ALLOW_INSECURE_CLOUDPICKLE_METRICS: "false"
+          launcher_image: nvcr.io/nvidia/nemo-helix/nhx-api:0.10.0
+          max_active_jobs: 500
+          pod_security_context: {}
+          service_account_name: nemo-helix-jobs
+          storage:
+            pvc_name: nemo-helix-core-storage
+            volume_permissions_image: docker.io/library/busybox:stable
+      executors:
+      - backend: kubernetes_job
+        profile: default
+        provider: cpu
+      - backend: kubernetes_job
+        config:
+          node_selector:
+            nvidia.com/gpu.product: NVIDIA-RTX-PRO-6000-Blackwell-Server-Edition
+        profile: default
+        provider: gpu
+      - backend: kubernetes_job
+        config:
+          node_selector:
+            nvidia.com/gpu.product: NVIDIA-H200-NVL
+        profile: h200-x4
+        provider: gpu
+      max_active_jobs_per_user: 50
+      max_active_jobs_per_workspace: 200
+    models:
+      controller:
+        backends:
+          deployments_plugin:
+            default_executor: local-k8s
+            enabled: true
+            k8s_executor: local-k8s
+            lora_sidecar_command:
+            - python
+            - -m
+            - nhx.core.models.sidecars.adapters.main
+    platform:
+      advertised_base_url: https://nemo-helix.${DOMAIN_NAME}
+      base_url: http://nemo-helix-api:8080
+      image_pull_secrets:
+      - name: nvcrimagepullsecret
+      image_registry: nvcr.io/nvidia/nemo-helix
+      image_tag: 0.10.0
+      runtime: kubernetes
+      sandbox_api_key_secret: opensandbox-server-api-key
+      sandbox_api_key_secret_key: api-key
+      sandbox_cluster_capable: false
+      sandbox_server_domain: opensandbox-server.opensandbox-system.svc.cluster.local
+      sandbox_server_protocol: http
+    rl:
+      default_training_execution_profile: default
+      job_storage_pvc_claim: nemo-helix-core-storage
+      sandbox_resources:
+        cpu: "4"
+        memory: 8Gi
+    safe_synthesizer:
+      container_image: nhx-safe-synthesizer-tasks
+    secrets:
+      encryption:
+        current_provider: local_v1
+        providers:
+          secret_key:
+            local_v1:
+              from_env: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY
+    service:
+      host: 0.0.0.0
+      log_format: json
+      port: 8080
+    studio:
+      platform_base_url: ""
+      static_files_path: /static/studio
+    tavily:
+      enabled: true
+    unsloth:
+      default_training_execution_profile: default
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/proxy/envoy-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nemo-helix-envoy
+  labels:
+    app.kubernetes.io/component: nhx-envoy
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+data:
+  envoy.yaml: |
+    admin:
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 9901
+    static_resources:
+      listeners:
+        - name: listener_0
+          address:
+            socket_address:
+              address: 0.0.0.0
+              port_value: 8080
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: ingress_http
+                    # Normalize before route matching so encoded paths (/apis/auth/ext%2Dauthz)
+                    # cannot slip past the ext-authz prefix fence.
+                    normalize_path: true
+                    merge_slashes: true
+                    path_with_escaped_slashes_action: UNESCAPE_AND_REDIRECT
+                    stream_idle_timeout: "0s"
+                    request_headers_timeout: "60s"
+                    request_timeout: "0s"
+                    access_log:
+                      - name: envoy.access_loggers.stdout
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                    route_config:
+                      name: passthrough_route
+                      internal_only_headers:
+                        - x-nhx-principal-id
+                        - x-nhx-actor-account-id
+                        - x-nhx-principal-email
+                        - x-nhx-principal-groups
+                        - x-nhx-actor-aliases
+                        - x-nhx-principal-on-behalf-of
+                        - x-nhx-subject-account-id
+                        - x-nhx-subject-aliases
+                        - x-nhx-principal-on-behalf-of-groups
+                        - x-nhx-principal-on-behalf-of-email
+                        - x-nhx-principal-filters
+                        - x-nhx-principal-roles
+                        - x-nhx-internal
+                        - x-nhx-scopes
+                      virtual_hosts:
+                        - name: backend
+                          domains: ["*"]
+                          routes:
+                            # The ext-authz callout is for gateways that call it internally, never for
+                            # clients. Answer it at the edge so a session cookie cannot be converted into a
+                            # bearer token through this public listener.
+                            - match:
+                                prefix: "/apis/auth/ext-authz"
+                              direct_response:
+                                status: 404
+                            - match:
+                                prefix: "/"
+                              route:
+                                cluster: backend_cluster
+                                timeout: "0s"
+      clusters:
+        - name: backend_cluster
+          type: STRICT_DNS
+          lb_policy: ROUND_ROBIN
+          connect_timeout: "30s"
+          # Envoy's default upstream HTTP idle timeout is 1h. The chart default
+          # stays below the API keep-alive timeout so stale pooled API
+          # connections are retired before the backend closes them.
+          typed_extension_protocol_options:
+            envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+              "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+              common_http_protocol_options:
+                idle_timeout: "4s"
+              explicit_http_config:
+                http_protocol_options: {}
+          load_assignment:
+            cluster_name: backend_cluster
+            endpoints:
+              - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address:
+                          address: nemo-helix-api
+                          port_value: 8080
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/shared-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nemo-helix-core-storage
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 500Gi
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/controller-role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nemo-helix-core-controller
+  labels:
+    app.kubernetes.io/component: "nhx-core-controller"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["get", "list", "watch", "create"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch", "create", "delete"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get", "list", "create", "delete"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "list", "create", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["services"]
+  verbs: ["get", "list", "create", "delete"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  # get/list are required by the deployments k8s backend: it reads a managed
+  # Secret to enforce the ownership-label guard before create (409 conflict) and
+  # before delete. Without get, delete_deployment fails with 403 and the
+  # Deployment is stuck in DELETING. Mirrors the configmaps verb set.
+  verbs: ["get", "list", "create", "delete"]
+# Legacy ConfigMaps do not record their backend. Both Job APIs must be checked
+# before deletion, even when this deployment does not schedule Volcano workloads.
+- apiGroups: ["batch.volcano.sh"]
+  resources: ["jobs"]
+  verbs: ["get"]
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/controller-role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nemo-helix-core-controller
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+subjects:
+- kind: ServiceAccount
+  name: nemo-helix-core-controller
+  namespace: nemo-helix
+roleRef:
+  kind: Role
+  name: nemo-helix-core-controller
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api/api-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-helix-api
+  labels:
+    app.kubernetes.io/component: "nhx-api"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/component: "nhx-api"
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/clickhouse/clickhouse-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-helix-clickhouse
+  labels:
+    app.kubernetes.io/component: clickhouse
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+      protocol: TCP
+    - name: native
+      port: 9000
+      targetPort: native
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: clickhouse
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/controller-service-headless.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-helix-core-controller
+  labels:
+    app.kubernetes.io/component: "nhx-core-controller"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 8080
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/component: "nhx-core-controller"
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/postgres/postgres-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-helix-postgres
+  labels:
+    app.kubernetes.io/component: postgres
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/proxy/envoy-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-helix-envoy
+  labels:
+    app.kubernetes.io/component: nhx-envoy
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  ports:
+    - name: proxy
+      port: 8080
+      targetPort: proxy
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: nhx-envoy
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api/api-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nemo-helix-api
+  labels:
+    app.kubernetes.io/component: "nhx-api"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: "nhx-api"
+      app.kubernetes.io/name: nemo-helix
+      app.kubernetes.io/instance: nemo-helix
+  template:
+    metadata:
+      annotations:
+        checksum/config: 704640291f934fe7760e0a4c1a8e1222a5c2e34e9154d272647c866e210c28ed
+      labels:
+        app.kubernetes.io/component: "nhx-api"
+        helm.sh/chart: nemo-helix-0.10.0
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/version: "0.10.0"
+        app.kubernetes.io/managed-by: Helm
+    spec:
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      serviceAccountName: nemo-helix-api
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: nhx-api
+          securityContext:
+            
+          image: "nvcr.io/nvidia/nemo-helix/nhx-api:0.10.0"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--service-group=all"
+            - "--host=0.0.0.0"
+            - "--port=8080"
+            - "--keep-alive-timeout-seconds=10"
+          envFrom:
+            - secretRef:
+                name: nemo-helix-api-env
+          env:
+            - name: NHX_CONFIG_FILE_PATH
+              value: /etc/nhx/config.yaml
+            - name: NHX_INTAKE_CLICKHOUSE_URL
+              value: "http://nemo-helix-clickhouse:8123"
+            - name: NHX_INTAKE_CLICKHOUSE_USER
+              value: "nemo"
+            - name: NHX_INTAKE_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: "nemo-helix-clickhouse"
+                  key: "password"
+            - name: NHX_INTAKE_CLICKHOUSE_DATABASE
+              value: "intake"
+            - name: NHX_BASE_URL
+              value: "http://localhost:8080"
+            # NHX_BASE_URL above is loopback so embedded auth can call back into this
+            # process. Keep the client-facing origin (workload token issuer, JWKS and
+            # token endpoints, OIDC discovery/redirects) identical to the controllers,
+            # which use the platform base URL.
+            - name: NHX_ADVERTISED_BASE_URL
+              value: "https://nemo-helix.${DOMAIN_NAME}"
+            - name: NHX_INTERNAL_BASE_URL
+              value: "http://nemo-helix-api:8080"
+            - name: NHX_AUTOMODEL_DEFAULT_TRAINING_EXECUTION_PROFILE
+              value: "default"
+            - name: NHX_UNSLOTH_DEFAULT_TRAINING_EXECUTION_PROFILE
+              value: "default"
+            - name: NHX_RL_DEFAULT_TRAINING_EXECUTION_PROFILE
+              value: "default"
+            - name: NHX_RL_DEFAULT_DISTRIBUTED_EXECUTION_PROFILE
+              value: "gpu_distributed"
+            - name: NHX_AUTH_POLICY_DECISION_POINT_BASE_URL
+              value: "http://localhost:8080"
+            - name: OTEL_SERVICE_NAME
+              value: nemo-helix-api            
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_METRICS_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_TRACES_INSECURE
+              value: "true"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_SDK_DISABLED
+              value: "false"
+            - name: OTEL_TRACES_EXPORTER
+              value: "none"
+            - name: DATABASE_DIALECT
+              value: "postgresql"
+            - name: DATABASE_USER
+              value: nemo
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nemo-helix-postgres
+                  key: password
+            - name: DATABASE_NAME
+              value: "nemohelix"
+            - name: DATABASE_HOST
+              value: "nemo-helix-postgres"
+            - name: DATABASE_PORT
+              value: "5432"
+            - name: NGC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ngc-api
+                  key: NGC_API_KEY
+            
+            
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            failureThreshold: 24
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {}
+          volumeMounts:
+            - name: config
+              mountPath:  /etc/nhx/config.yaml
+              subPath: config.yaml
+            - name: data-designer-tmp
+              mountPath: /app/data/data-designer
+            - name: files-storage
+              mountPath: /vol/files
+      volumes:
+        - name: data-designer-tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: nemo-helix-config
+        - name: files-storage
+          persistentVolumeClaim:
+            claimName: nemo-helix-core-storage
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/core/controller-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nemo-helix-core-controller
+  labels:
+    app.kubernetes.io/component: "nhx-core-controller"
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+spec:
+  # Controller always runs with a single replica
+  strategy:
+    type:  Recreate
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: "nhx-core-controller"
+      app.kubernetes.io/name: nemo-helix
+      app.kubernetes.io/instance: nemo-helix
+  template:
+    metadata:
+      annotations:
+        checksum/config: 704640291f934fe7760e0a4c1a8e1222a5c2e34e9154d272647c866e210c28ed
+      labels:
+        app.kubernetes.io/component: "nhx-core-controller"
+        helm.sh/chart: nemo-helix-0.10.0
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/version: "0.10.0"
+        app.kubernetes.io/managed-by: Helm
+    spec:
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      serviceAccountName: nemo-helix-core-controller
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: nhx-core
+          securityContext:
+            
+          image: "nvcr.io/nvidia/nemo-helix/nhx-api:0.10.0"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--controller-group=all"
+            - "--host=0.0.0.0"
+            - "--port=8080"
+          env:
+            - name: NHX_CONFIG_FILE_PATH
+              value: /etc/nhx/config.yaml
+            - name: NHX_BASE_URL
+              value: "http://nemo-helix-api:8080"
+            - name: NHX_INTERNAL_BASE_URL
+              value: "http://nemo-helix-api:8080"
+            - name: NHX_AUTH_POLICY_DECISION_POINT_BASE_URL
+              value: "http://nemo-helix-api:8080"
+            - name: OTEL_SERVICE_NAME
+              value: nemo-helix-core-controller            
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_METRICS_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_TRACES_INSECURE
+              value: "true"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_SDK_DISABLED
+              value: "false"
+            - name: OTEL_TRACES_EXPORTER
+              value: "none"
+            - name: DATABASE_DIALECT
+              value: "postgresql"
+            - name: DATABASE_USER
+              value: nemo
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nemo-helix-postgres
+                  key: password
+            - name: DATABASE_NAME
+              value: "nemohelix"
+            - name: DATABASE_HOST
+              value: "nemo-helix-postgres"
+            - name: DATABASE_PORT
+              value: "5432"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            
+            
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            failureThreshold: 24
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {}
+          volumeMounts:
+            - name: config
+              mountPath:  /etc/nhx/config.yaml
+              subPath: config.yaml
+      volumes:
+        - name: config
+          configMap:
+            name: nemo-helix-config
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/proxy/envoy-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nemo-helix-envoy
+  labels:
+    app.kubernetes.io/component: nhx-envoy
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: nhx-envoy
+      app.kubernetes.io/name: nemo-helix
+      app.kubernetes.io/instance: nemo-helix
+  template:
+    metadata:
+      annotations:
+        checksum/config: c45c7e2fd08921c3e9a3760f35342542ccaf612a1f79437d4ce29731151519cb
+      labels:
+        app.kubernetes.io/component: nhx-envoy
+        helm.sh/chart: nemo-helix-0.10.0
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/version: "0.10.0"
+        app.kubernetes.io/managed-by: Helm
+    spec:
+      serviceAccountName: nemo-helix-envoy
+      securityContext:
+        fsGroup: 1000
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      containers:
+        - name: envoy
+          securityContext:
+            
+          image: "docker.io/envoyproxy/envoy:v1.37.0"
+          imagePullPolicy: IfNotPresent
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+            - -l
+            - info
+          env:
+            
+          ports:
+            - name: proxy
+              containerPort: 8080
+            - name: admin
+              containerPort: 9901
+          volumeMounts:
+            - name: config
+              mountPath: /etc/envoy
+              readOnly: true
+          startupProbe:
+            failureThreshold: 12
+            httpGet:
+              path: /ready
+              port: admin
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /ready
+              port: admin
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /ready
+              port: admin
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {}
+      volumes:
+        - name: config
+          configMap:
+            name: nemo-helix-envoy
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/clickhouse/clickhouse-statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nemo-helix-clickhouse
+  labels:
+    app.kubernetes.io/component: clickhouse
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  serviceName: nemo-helix-clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: clickhouse
+      app.kubernetes.io/name: nemo-helix
+      app.kubernetes.io/instance: nemo-helix
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: clickhouse
+        helm.sh/chart: nemo-helix-0.10.0
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/version: "0.10.0"
+        app.kubernetes.io/managed-by: Helm
+    spec:
+      serviceAccountName: nemo-helix-clickhouse
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      securityContext:
+        
+      containers:
+        - name: clickhouse
+          image: "docker.io/clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            
+          env:
+            - name: CLICKHOUSE_USER
+              value: "nemo"
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: "nemo-helix-clickhouse"
+                  key: "password"
+            - name: CLICKHOUSE_DB
+              value: "intake"
+            - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8123
+              protocol: TCP
+            - name: native
+              containerPort: 9000
+              protocol: TCP
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/component: clickhouse
+          app.kubernetes.io/name: nemo-helix
+          app.kubernetes.io/instance: nemo-helix
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "20Gi"
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/postgres/postgres-statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nemo-helix-postgres
+  labels:
+    app.kubernetes.io/component: postgres
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  serviceName: nemo-helix-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: postgres
+      app.kubernetes.io/name: nemo-helix
+      app.kubernetes.io/instance: nemo-helix
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: postgres
+        helm.sh/chart: nemo-helix-0.10.0
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/version: "0.10.0"
+        app.kubernetes.io/managed-by: Helm
+    spec:
+      serviceAccountName: nemo-helix-postgres
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      securityContext:
+        
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:18
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            
+          env:
+            - name: POSTGRES_USER
+              value: nemo
+            - name: POSTGRES_DB
+              value: nemohelix
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nemo-helix-postgres
+                  key: password
+          ports:
+            - name: postgresql
+              containerPort: 5432
+              protocol: TCP
+          livenessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - nemo
+                - -d
+                - nemohelix
+                - -p
+                - "5432"
+                - -h
+                - 127.0.0.1
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - nemo
+                - -d
+                - nemohelix
+                - -p
+                - "5432"
+                - -h
+                - 127.0.0.1
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/component: postgres
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "5Gi"
+
+---
+# Source: nemo-helix-pcai/templates/ezua/virtualService.yaml
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: nemo-helix-vs
+  namespace: nemo-helix
+  labels:
+    hpe-ezua/app: nemo-helix
+    hpe-ezua/type: vendor-service
+spec:
+  gateways:
+    - istio-system/ezaf-gateway
+  hosts:
+    - "nemo-helix.${DOMAIN_NAME}"
+  http:
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: nemo-helix-envoy.nemo-helix.svc.cluster.local
+            port:
+              number: 8080
+      # Explicit value, never "0s" - that is invalid and breaks long-lived
+      # connections (Studio job log streaming).
+      timeout: 86400s
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api-env-secret-generator.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-api-env-keygen
+  labels:
+    app.kubernetes.io/component: api-env-keygen
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "-30"
+automountServiceAccountToken: true
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nemo-helix-nccl-test-sa
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nemo-helix-nccl-test-cm
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-25"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+data:
+  nccl_test.py: |
+
+    # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+    # SPDX-License-Identifier: Apache-2.0
+    
+    import os
+    import sys
+    import time
+    from datetime import timedelta
+    
+    import torch
+    import torch.distributed as dist
+    
+    
+    def run_nccl_test():
+        """Run under torch.distributed.run (torchrun): one process per GPU, global all_reduce."""
+        local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+        rank = int(os.environ.get("RANK", "0"))
+        world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    
+        if not os.environ.get("MASTER_ADDR"):
+            os.environ["MASTER_ADDR"] = os.environ.get("LEADER_ADDR", "127.0.0.1")
+    
+        os.environ.setdefault("MASTER_PORT", "29500")
+    
+        master_addr = os.environ.get("MASTER_ADDR", "127.0.0.1")
+    
+        print("=== NCCL Test Debug Info ===")
+        print(f"Rank: {rank}")
+        print(f"Local Rank: {local_rank}")
+        print(f"World Size: {world_size}")
+        print(f"Master Address: {master_addr}")
+        print(f"CUDA Available: {torch.cuda.is_available()}")
+        print(f"CUDA Device Count: {torch.cuda.device_count()}")
+        if torch.cuda.is_available():
+            nvis = torch.cuda.device_count()
+            if nvis <= local_rank:
+                print(
+                    f"ERROR: LOCAL_RANK={local_rank} but only {nvis} visible GPU(s)",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            torch.cuda.set_device(local_rank)
+            print(f"Current CUDA Device: {torch.cuda.current_device()}")
+            print(f"Device Name: {torch.cuda.get_device_name(local_rank)}")
+        else:
+            print("ERROR: CUDA is not available; NCCL test requires GPUs.", file=sys.stderr)
+            sys.exit(1)
+        print("================================")
+    
+        print("Environment variables set:")
+        print(f"  MASTER_ADDR: {os.environ.get('MASTER_ADDR', '')}")
+        print(f"  MASTER_PORT: {os.environ.get('MASTER_PORT', '')}")
+        print(f"  RANK: {os.environ.get('RANK', '')}")
+        print(f"  WORLD_SIZE: {os.environ.get('WORLD_SIZE', '')}")
+        print(f"  LOCAL_RANK: {os.environ.get('LOCAL_RANK', '')}")
+    
+        print(f"Initializing NCCL backend... Rank: {rank}, World: {world_size}, Master: {master_addr}")
+        dist.init_process_group(backend="nccl", timeout=timedelta(minutes=5))
+    
+        print(f"Rank: {dist.get_rank()}, World Size: {dist.get_world_size()}")
+        print(f"CUDA Device: {torch.cuda.current_device()}")
+    
+        min_bw_raw = os.environ.get("NCCL_TEST_MIN_BANDWIDTH_MBPS", "0") or "0"
+        try:
+            min_bw = float(min_bw_raw)
+        except ValueError:
+            min_bw = 0.0
+    
+        test_sizes = [1, 4, 16, 64, 256, 1024, 4096]
+        bw_max_large = 0
+    
+        for size_mb in test_sizes:
+            elements = (size_mb * 1024 * 1024) // 4
+            tensor = torch.randn(elements, device="cuda")
+    
+            print(f"Testing {size_mb}MB tensor ({elements} elements)...")
+    
+            for _ in range(5):
+                dist.all_reduce(tensor)
+                torch.cuda.synchronize()
+    
+            start_time = time.time()
+            for _ in range(10):
+                dist.all_reduce(tensor)
+                torch.cuda.synchronize()
+            end_time = time.time()
+    
+            avg_time = (end_time - start_time) / 10
+            bandwidth = (size_mb * 2) / avg_time
+    
+            print(f"Size: {size_mb}MB, Time: {avg_time:.4f}s, Bandwidth: {bandwidth:.2f} MB/s")
+            if size_mb == 1024 or size_mb == 4096:
+                if bandwidth > bw_max_large:
+                    bw_max_large = bandwidth
+    
+        slow = min_bw > 0.0 and bw_max_large < min_bw
+        if slow:
+            print(
+                f"ERROR: AllReduce best bandwidth at large message sizes (1024MB/4096MB) "
+                f"bw_max_large={bw_max_large:.2f} MB/s is below minimum {min_bw:.2f} MB/s "
+                "(slow or misconfigured interconnect; expect ~8000+ MB/s on IB + GPU Direct RDMA).",
+                file=sys.stderr,
+            )
+            dist.destroy_process_group()
+            sys.exit(1)
+    
+        print("NCCL test completed successfully!")
+        dist.barrier()
+        dist.destroy_process_group()
+    
+    
+    if __name__ == "__main__":
+        run_nccl_test()
+    
+  entrypoint.sh: |
+
+    #!/bin/bash
+    # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+    # SPDX-License-Identifier: Apache-2.0
+    
+    set -e
+    
+    echo "=== NCCL Multi-node RDMA Test ==="
+    echo "Node: $(hostname)"
+    echo "Date: $(date)"
+    
+    if [ -f /platform-config/nccl-env.sh ]; then
+      echo "Loading universal NCCL configuration..."
+      # shellcheck source=/dev/null
+      source /platform-config/nccl-env.sh
+    else
+      echo "Warning: No universal config found"
+    fi
+    
+    for platform_config in /platform-config/*-env.sh; do
+      if [ -f "$platform_config" ]; then
+        echo "Loading platform-specific config: $(basename "$platform_config")"
+        # shellcheck source=/dev/null
+        source "$platform_config"
+      fi
+    done
+    
+    echo "=== Environment Setup ==="
+    echo "NCCL_DEBUG: $NCCL_DEBUG"
+    echo "NCCL_SOCKET_IFNAME: $NCCL_SOCKET_IFNAME"
+    
+    echo "=== Hardware Detection ==="
+    nvidia-smi -L
+    
+    echo "=== Network Device Detection ==="
+    if command -v ip >/dev/null 2>&1; then
+      ip addr show | grep -E "^[0-9]+:" | head -10
+    fi
+    
+    # RDMA / IB checks (aligned with rdma-debug-test.yaml and network-operator README)
+    echo "=== RDMA Debug (in-pod) ==="
+    if command -v lspci >/dev/null 2>&1; then
+      echo "--- PCI Mellanox (lspci) ---"
+      lspci 2>/dev/null | grep -i mellanox || echo "(no Mellanox PCI lines)"
+    else
+      echo "(lspci not installed; skip PCI check)"
+    fi
+    
+    if [ -d /sys/class/infiniband ] && [ "$(ls -A /sys/class/infiniband 2>/dev/null)" ]; then
+      echo "--- /sys/class/infiniband ---"
+      ls -la /sys/class/infiniband/ || true
+      echo "--- RDMA / infiniband devices under /dev ---"
+      find /dev -maxdepth 2 \( -name "umad*" -o -name "uverbs*" -o -path "/dev/infiniband/*" \) 2>/dev/null | head -30 || true
+      if [ -d /dev/infiniband ]; then
+        ls -la /dev/infiniband/ || true
+      else
+        echo "(no /dev/infiniband directory)"
+      fi
+      if command -v ibv_devinfo >/dev/null 2>&1; then
+        echo "--- ibv_devinfo ---"
+        ibv_devinfo || true
+      else
+        echo "(ibv_devinfo not in PATH)"
+      fi
+    else
+      echo "(no InfiniBand class devices visible in this pod — expected on socket/AWS-only setups)"
+    fi
+    
+    if command -v lsmod >/dev/null 2>&1; then
+      echo "--- Kernel modules (mlx / ib_ / rdma) ---"
+      lsmod | grep -E "(mlx|ib_|rdma)" || echo "(none matched in this mount namespace)"
+    fi
+    
+    if [ "${NCCL_TEST_STRICT_IB_PORT_ACTIVE:-false}" = "true" ]; then
+      if [ -d /sys/class/infiniband ] && [ "$(ls -A /sys/class/infiniband 2>/dev/null)" ]; then
+        if command -v ibv_devinfo >/dev/null 2>&1; then
+          if ibv_devinfo > /tmp/ibv_precheck.out 2>&1; then
+            if ! grep -q "PORT_ACTIVE" /tmp/ibv_precheck.out; then
+              echo "ERROR: InfiniBand devices present but ibv_devinfo shows no PORT_ACTIVE (see network-operator README)."
+              cat /tmp/ibv_precheck.out
+              exit 1
+            fi
+            echo "✓ ibv_devinfo reports PORT_ACTIVE"
+          fi
+        fi
+      fi
+    fi
+    
+    if command -v fi_info >/dev/null 2>&1; then
+      echo "=== EFA Devices ==="
+      fi_info -p efa || echo "No EFA provider found"
+    fi
+    
+    # NODE_RANK 0 is the rendezvous leader node; LEADER_ADDR is rank-0 pod IP. Skip waiting for self-DNS on that node.
+    NUM_NODES="${NUM_NODES:-1}"
+    NPROC_PER_NODE="${NPROC_PER_NODE:-1}"
+    NODE_RANK="${NODE_RANK:-0}"
+    
+    if [ "${NODE_RANK}" = "0" ]; then
+      echo "NODE_RANK 0 (leader node): skipping wait for LEADER_ADDR DNS ($LEADER_ADDR)"
+    else
+      echo "Waiting for $LEADER_ADDR to be available"
+      while true; do
+        if getent hosts "$LEADER_ADDR" >/dev/null 2>&1; then
+          resolved_ip=$(getent hosts "$LEADER_ADDR" | awk '{print $1}')
+          echo "Successfully resolved $LEADER_ADDR to $resolved_ip"
+          break
+        fi
+        echo "Failed to resolve $LEADER_ADDR, retrying in 2 seconds..."
+        sleep 2
+      done
+    fi
+    
+    echo "=== Starting NCCL AllReduce Test ==="
+    echo "torch.distributed.run: nnodes=${NUM_NODES} node_rank=${NODE_RANK} nproc_per_node=${NPROC_PER_NODE} master=${LEADER_ADDR}:${MASTER_PORT}"
+    
+    # One process per GPU; global world size = NUM_NODES * NPROC_PER_NODE
+    if ! python3 -m torch.distributed.run \
+      --nnodes="${NUM_NODES}" \
+      --node_rank="${NODE_RANK}" \
+      --nproc_per_node="${NPROC_PER_NODE}" \
+      --master_addr="${LEADER_ADDR}" \
+      --master_port="${MASTER_PORT}" \
+      /scripts/nccl_test.py; then
+      echo "ERROR: torch.distributed.run / nccl_test.py failed" >&2
+      exit 1
+    fi
+    
+    echo "=== NCCL Test Complete ==="
+    
+    log_file="${NCCL_DEBUG_FILE:-/tmp/nccl_debug.log}"
+    
+    if [ -f "$log_file" ]; then
+      echo "--- NCCL debug log (NET transport lines) ---"
+      grep "NET/" "$log_file" 2>/dev/null || true
+    fi
+    
+    if [ "${NCCL_TEST_EXPECT_IB_TRANSPORT:-false}" = "true" ]; then
+      if [ ! -f "$log_file" ]; then
+        echo "ERROR: expected NET/IB check but $log_file is missing"
+        exit 1
+      fi
+      if ! grep -q "NET/IB" "$log_file"; then
+        echo "ERROR: expected NCCL NET/IB (InfiniBand); multicloud expects e.g. NET/IB : Using ... mlx5_* . Got:"
+        grep "NET/" "$log_file" 2>/dev/null || echo "(no NET/ lines)"
+        exit 1
+      fi
+      echo "✓ NCCL debug log contains NET/IB"
+    fi
+    
+    cat "$log_file" 2>/dev/null || echo "No NCCL debug log found"
+    
+  orchestrator.py: |
+
+    #!/usr/bin/env python3
+    # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+    # SPDX-License-Identifier: Apache-2.0
+    
+    """Discover GPU nodes, run one NCCL worker pod per node, then delete workers."""
+    
+    import json
+    import os
+    import sys
+    import time
+    import traceback
+    
+    from kubernetes import client, config
+    from kubernetes.client import (
+        V1Capabilities,
+        V1ConfigMapVolumeSource,
+        V1Container,
+        V1ContainerPort,
+        V1EnvVar,
+        V1EnvVarSource,
+        V1KeyToPath,
+        V1LocalObjectReference,
+        V1ObjectFieldSelector,
+        V1ObjectMeta,
+        V1OwnerReference,
+        V1Pod,
+        V1PodSpec,
+        V1ResourceRequirements,
+        V1SecurityContext,
+        V1Volume,
+        V1VolumeMount,
+    )
+    from kubernetes.client.rest import ApiException
+    
+    
+    def _truthy(val, default=False):
+        if val is None:
+            return default
+        return str(val).lower() in ("1", "true", "yes", "y")
+    
+    
+    def _env(name, default=None):
+        v = os.environ.get(name, default)
+        if v is None or v == "":
+            if default is not None:
+                return default
+            raise RuntimeError(f"missing env {name}")
+        return v
+    
+    
+    def _image_pull_secret_names():
+        raw = os.environ.get("IMAGE_PULL_SECRETS", "[]")
+        if not raw:
+            return []
+        try:
+            names = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("IMAGE_PULL_SECRETS must be a JSON list of secret names") from exc
+        if not isinstance(names, list):
+            raise RuntimeError("IMAGE_PULL_SECRETS must be a JSON list of secret names")
+    
+        result = []
+        for name in names:
+            if not isinstance(name, str):
+                raise RuntimeError("IMAGE_PULL_SECRETS must be a JSON list of secret names")
+            if name:
+                result.append(name)
+        return result
+    
+    
+    def _node_ready(node):
+        for c in node.status.conditions or []:
+            if c.type == "Ready" and c.status == "True":
+                return True
+        return False
+    
+    
+    def _wait_pod_success(v1, ns, name, timeout_s):
+        deadline = time.time() + float(timeout_s)
+        while time.time() < deadline:
+            pod = v1.read_namespaced_pod(name, ns)
+            phase = pod.status.phase
+            if phase == "Succeeded":
+                return
+            if phase == "Failed":
+                reason = pod.status.reason or ""
+                msg = f"pod {name} Failed: {reason}"
+                raise RuntimeError(msg)
+            time.sleep(3)
+        _print_pod_status_snapshot(v1, ns, name)
+        _dump_events(v1, ns, [name])
+        raise TimeoutError(f"pod {name} did not succeed within {timeout_s}s")
+    
+    
+    def _wait_pod_running(v1, ns, name, timeout_s=300):
+        """Wait until pod phase is Running (has IP; needed before reading leader podIP for followers)."""
+        deadline = time.time() + float(timeout_s)
+        while time.time() < deadline:
+            pod = v1.read_namespaced_pod(name, ns)
+            phase = pod.status.phase
+            if phase == "Running":
+                return pod
+            if phase in ("Failed", "Succeeded"):
+                reason = pod.status.reason or ""
+                raise RuntimeError(f"pod {name} entered {phase} before Running: {reason}")
+            time.sleep(1)
+        raise TimeoutError(f"pod {name} did not reach Running within {timeout_s}s")
+    
+    
+    def _wait_pod_absent(v1, ns, name, timeout_s=120):
+        """Wait until the pod is gone from the API (delete has finished)."""
+        deadline = time.time() + float(timeout_s)
+        while time.time() < deadline:
+            try:
+                v1.read_namespaced_pod(name, ns)
+            except ApiException as e:
+                if e.status == 404:
+                    return
+                raise
+            time.sleep(1)
+        raise TimeoutError(f"pod {name} still present after {timeout_s}s")
+    
+    
+    def _dump_logs(v1, ns, names):
+        for name in names:
+            try:
+                logs = v1.read_namespaced_pod_log(name, ns, container="nccl-test")
+                print(f"---- logs {name} ----\n{logs}")
+            except ApiException as e:
+                print(f"(no logs for {name}) {e}")
+    
+    
+    def _dump_events(v1, ns, names):
+        """Print Kubernetes Events for worker pods (scheduling / mount / OOM hints on failure)."""
+        if not names:
+            return
+        print("---- Kubernetes events (worker pods) ----")
+        for name in names:
+            try:
+                evs = v1.list_namespaced_event(
+                    ns,
+                    field_selector=f"involvedObject.name={name},involvedObject.kind=Pod",
+                )
+            except ApiException as e:
+                print(f"(could not list events for {name}) {e}")
+                continue
+            items = evs.items or []
+            if not items:
+                print(f"(no events for pod {name})")
+                continue
+            for ev in sorted(
+                items,
+                key=lambda x: str(x.last_timestamp or x.first_timestamp or ""),
+            ):
+                typ = ev.type or ""
+                reason = ev.reason or ""
+                msg = (ev.message or "").replace("\n", " ")
+                cnt = ev.count or 0
+                print(f"  {name}: [{typ}] {reason} (x{cnt}) {msg}")
+    
+    
+    def _print_pod_status_snapshot(v1, ns, name):
+        """Print latest Pod status (phase, conditions, container state) for debugging timeouts."""
+        try:
+            pod = v1.read_namespaced_pod(name, ns)
+        except ApiException as e:
+            print(f"(could not read pod {name} for status: {e})")
+            return
+        st = pod.status
+        print(f"---- pod status snapshot: {name} ----")
+        print(f"  phase: {st.phase}")
+        if st.message:
+            print(f"  message: {st.message}")
+        if st.reason:
+            print(f"  reason: {st.reason}")
+        for c in st.conditions or []:
+            print(
+                f"  condition {c.type}: status={c.status} "
+                f"reason={c.reason or ''} message={(c.message or '').replace(chr(10), ' ')}"
+            )
+        for cs in st.container_statuses or []:
+            parts = [f"ready={cs.ready}", f"restart_count={cs.restart_count}"]
+            state = cs.state
+            if state is None:
+                parts.append("state=unknown")
+            elif state.waiting:
+                parts.append(f"waiting reason={state.waiting.reason} msg={state.waiting.message or ''}")
+            elif state.terminated:
+                t = state.terminated
+                parts.append(f"terminated exit={t.exit_code} reason={t.reason} msg={t.message or ''}")
+            elif state.running:
+                parts.append("running")
+            print(f"  container {cs.name}: {'; '.join(parts)}")
+    
+    
+    def _delete_workers(v1, ns, names):
+        for name in names:
+            try:
+                v1.delete_namespaced_pod(name, ns, grace_period_seconds=0)
+                print(f"Delete issued for pod {name}")
+            except ApiException as ae:
+                if ae.status != 404:
+                    print(
+                        f"warn: could not delete {name}: {ae}",
+                        file=sys.stderr,
+                    )
+                    continue
+            _wait_pod_absent(v1, ns, name)
+    
+    
+    def _log_node_interconnect_hints(nodes, rdma_resource):
+        """Summarize labels/capacity for multinode networking (cloud-agnostic hints)."""
+        for n in nodes:
+            lb = n.metadata.labels or {}
+            alloc = n.status.allocatable or {}
+            primary = f"alloc[{rdma_resource}]={alloc.get(rdma_resource, '')} " if rdma_resource else ""
+            print(
+                f"Node {n.metadata.name}: mellanox={lb.get('nvidia.com/mellanox.present', '')} "
+                f"rdma_capable={lb.get('feature.node.kubernetes.io/rdma.capable', '')} "
+                f"{primary}"
+                f"efa={alloc.get('vpc.amazonaws.com/efa', '')} "
+                f"mlnxnics={alloc.get('nvidia.com/mlnxnics', '')}"
+            )
+    
+    
+    def _print_leader_success_log(v1, ns, worker_pod_name):
+        """Print full nccl-test container log from the leader worker (rank-0 node) after success."""
+        try:
+            logs = v1.read_namespaced_pod_log(worker_pod_name, ns, container="nccl-test")
+        except ApiException as e:
+            print(f"(could not load leader worker log for {worker_pod_name}: {e})")
+            return
+        print(f"================ {worker_pod_name} leader (nccl-test) ================================")
+        print(logs.rstrip())
+        print("================================================================================")
+    
+    
+    def _resource_qty_str(q):
+        if q is None:
+            return ""
+        return str(q).strip()
+    
+    
+    def _assert_pod_interconnect_from_kyverno(pod, resource_name, want_req, want_lim):
+        """Assert pod spec has interconnect resource requests/limits (Kyverno mutate policy)."""
+        containers = pod.spec.containers or []
+        if not containers:
+            raise RuntimeError("pod has no containers")
+        c0 = containers[0]
+        res = c0.resources
+        if not res:
+            raise RuntimeError("pod container has no resources")
+        req = res.requests or {}
+        lim = res.limits or {}
+        gr = req.get(resource_name)
+        gl = lim.get(resource_name)
+        if gr is None:
+            raise RuntimeError(
+                f"expected Kyverno to inject resources.requests[{resource_name!r}]={want_req!r}; got requests={dict(req)}"
+            )
+        if gl is None:
+            raise RuntimeError(
+                f"expected Kyverno to inject resources.limits[{resource_name!r}]={want_lim!r}; got limits={dict(lim)}"
+            )
+        if _resource_qty_str(gr) != _resource_qty_str(want_req):
+            raise RuntimeError(f"Kyverno requests[{resource_name}]: got {gr!r}, want {want_req!r}")
+        if _resource_qty_str(gl) != _resource_qty_str(want_lim):
+            raise RuntimeError(f"Kyverno limits[{resource_name}]: got {gl!r}, want {want_lim!r}")
+    
+    
+    def _wait_assert_kyverno_interconnect(v1, namespace, pod_name, resource_name, want_req, want_lim, timeout_s=30):
+        """Poll until pod spec shows Kyverno-injected interconnect resources (admission is usually sync)."""
+        deadline = time.time() + float(timeout_s)
+        last_err = None
+        while time.time() < deadline:
+            pod = v1.read_namespaced_pod(pod_name, namespace)
+            try:
+                _assert_pod_interconnect_from_kyverno(pod, resource_name, want_req, want_lim)
+                print(f"Kyverno assertion ok: pod {pod_name} has {resource_name} requests={want_req} limits={want_lim}")
+                return
+            except RuntimeError as e:
+                last_err = e
+                time.sleep(0.5)
+        raise last_err or RuntimeError("Kyverno interconnect assertion failed")
+    
+    
+    def _ensure_rdma_allocatable(nodes, resource_name):
+        missing = []
+        for n in nodes:
+            alloc = n.status.allocatable or {}
+            if not alloc.get(resource_name):
+                missing.append(n.metadata.name)
+        if missing:
+            raise RuntimeError(
+                f"requireRdmaAllocatable: nodes missing {resource_name} in allocatable: {missing}. "
+                "See verify-multinode-setup.sh / network-operator docs."
+            )
+    
+    
+    def config_test(iteration: int, print_logs: bool):
+        namespace = _env("NAMESPACE")
+        fullname = _env("TEST_FULLNAME")
+        label_key = _env("GPU_NODE_LABEL_KEY")
+        label_value = _env("GPU_NODE_LABEL_VALUE")
+        worker_image = _env("WORKER_IMAGE")
+        scripts_cm = _env("SCRIPTS_CONFIGMAP_NAME")
+        master_port = _env("MASTER_PORT", "29500")
+        timeout_s = int(_env("WAIT_TIMEOUT_SECONDS", "900"))
+    
+        image_pull_secret_names = _image_pull_secret_names()
+        release_name = os.environ.get("RELEASE_NAME", "")
+    
+        gpu_req = _env("WORKER_GPU_REQUEST", "1")
+        gpu_resource_key = os.environ.get("WORKER_GPU_RESOURCE_KEY", "nvidia.com/gpu")
+        try:
+            gpu_n = max(1, int(float(gpu_req)))
+        except (ValueError, TypeError):
+            gpu_n = 1
+    
+        cpu_req = _env("WORKER_CPU_REQUEST", "4")
+        cpu_lim = _env("WORKER_CPU_LIMIT", "8")
+        mem_req = _env("WORKER_MEMORY_REQUEST", "8Gi")
+        mem_lim = _env("WORKER_MEMORY_LIMIT", "16Gi")
+    
+        config.load_incluster_config()
+        v1 = client.CoreV1Api()
+    
+        pod_name = os.environ.get("POD_NAME") or os.environ.get("HOSTNAME", "")
+        if not pod_name:
+            print("ERROR: POD_NAME or HOSTNAME must be set", file=sys.stderr)
+            return 1
+        hook = os.environ.get("HELM_HOOK", "test")
+        hook_delete = os.environ.get(
+            "HELM_HOOK_DELETE_POLICY",
+            "before-hook-creation,hook-succeeded,hook-failed",
+        )
+    
+        try:
+            orch_pod = v1.read_namespaced_pod(pod_name, namespace)
+        except ApiException as e:
+            print(
+                f"ERROR: cannot read orchestrator pod {pod_name}: {e}",
+                file=sys.stderr,
+            )
+            return 1
+    
+        job_owner = None
+        for ref in orch_pod.metadata.owner_references or []:
+            if ref.kind == "Job":
+                job_owner = ref
+                break
+    
+        owner_refs = None
+        if job_owner is not None:
+            owner_refs = [
+                V1OwnerReference(
+                    api_version=job_owner.api_version,
+                    kind=job_owner.kind,
+                    name=job_owner.name,
+                    uid=job_owner.uid,
+                    controller=False,
+                    block_owner_deletion=False,
+                )
+            ]
+        else:
+            print(
+                "WARN: orchestrator pod has no Job ownerReference; workers will not be tied to hook Job GC",
+                file=sys.stderr,
+            )
+    
+        selector = label_key + "=" + label_value
+        all_nodes = v1.list_node(label_selector=selector).items
+        nodes = sorted(
+            [n for n in all_nodes if _node_ready(n)],
+            key=lambda n: n.metadata.name,
+        )
+        if not nodes:
+            print(
+                f"ERROR: No Ready nodes match GPU label selector {selector}",
+                file=sys.stderr,
+            )
+            return 1
+    
+        world_size = len(nodes)
+        global_world = world_size * gpu_n
+        print(
+            f"Discovered {world_size} GPU node(s): {[n.metadata.name for n in nodes]}; "
+            f"{gpu_n} GPU(s) per node → {global_world} global NCCL ranks"
+        )
+    
+        rdma_alloc_res = os.environ.get("RDMA_ALLOCATABLE_RESOURCE", "").strip()
+    
+        _log_node_interconnect_hints(nodes, rdma_alloc_res)
+    
+        if _truthy(os.environ.get("REQUIRE_RDMA_ALLOCATABLE")):
+            if not rdma_alloc_res:
+                print(
+                    "ERROR: REQUIRE_RDMA_ALLOCATABLE is true but RDMA_ALLOCATABLE_RESOURCE is empty "
+                    "(template bug or unsupported cloud for allocatable checks).",
+                    file=sys.stderr,
+                )
+                return 1
+            _ensure_rdma_allocatable(nodes, rdma_alloc_res)
+            print(f"All {world_size} GPU nodes advertise {rdma_alloc_res} in allocatable.")
+    
+        min_bw = os.environ.get("NCCL_TEST_MIN_BANDWIDTH_MBPS", "0")
+        exp_ib = _truthy(os.environ.get("NCCL_TEST_EXPECT_IB_TRANSPORT"))
+        strict_ib = _truthy(os.environ.get("NCCL_TEST_STRICT_IB_PORT_ACTIVE"))
+        print(
+            f"Validation flags: minBandwidth1024MB={min_bw} MB/s expectIbTransport={exp_ib} strictIbPortActive={strict_ib}"
+        )
+    
+        worker_net = _truthy(os.environ.get("WORKER_INTERCONNECT_RESOURCE_ENABLED"))
+        wn_name = os.environ.get("WORKER_INTERCONNECT_RESOURCE_NAME", "").strip()
+        wn_req = os.environ.get("WORKER_INTERCONNECT_RESOURCE_REQUEST", "0")
+        wn_lim = os.environ.get("WORKER_INTERCONNECT_RESOURCE_LIMIT", wn_req)
+        # When true, we annotate disable-rdma-injection and must set interconnect resources ourselves.
+        injection_disabled = not _truthy(os.environ.get("NCCL_TEST_ALLOW_PLATFORM_INJECTION", "true"))
+    
+        worker_ann = {
+            "helm.sh/hook": hook,
+            "helm.sh/hook-delete-policy": hook_delete,
+        }
+        if _truthy(os.environ.get("NCCL_TEST_KYVERNO_ENABLE_MULTI_NODE", "true")):
+            worker_ann["nhx.nvidia.com/enable-multi-node-networking"] = "true"
+            worker_ann["nhx.nvidia.com/num-nodes"] = str(world_size)
+        if not _truthy(os.environ.get("NCCL_TEST_ALLOW_PLATFORM_INJECTION", "true")):
+            worker_ann["disable-rdma-injection"] = "true"
+    
+        created_names = []
+    
+        def worker_pod_name(rank):
+            return f"{fullname}-w-{rank}"
+    
+        # Followers use rank-0 pod IP for LEADER_ADDR (PyTorch MASTER_ADDR). Headless DNS
+        # can resolve on the leader pod but fail on other nodes (NodeLocal DNS / split views).
+        leader_ip = None
+    
+        image_pull_secrets = [V1LocalObjectReference(name=name) for name in image_pull_secret_names]
+    
+        def _make_worker_pod(rank, hostname, leader_addr_from_field_ref):
+            name = worker_pod_name(rank)
+            meta_kwargs = dict(
+                name=name,
+                labels={
+                    "app.kubernetes.io/instance": release_name,
+                    "app.kubernetes.io/name": "nemo-helix",
+                    "nccl-helm-test-worker": "true",
+                    "iteration": str(iteration),
+                },
+                annotations=worker_ann,
+            )
+            if owner_refs is not None:
+                meta_kwargs["owner_references"] = owner_refs
+            meta = V1ObjectMeta(**meta_kwargs)
+            if leader_addr_from_field_ref:
+                leader_env = V1EnvVar(
+                    name="LEADER_ADDR",
+                    value_from=V1EnvVarSource(field_ref=V1ObjectFieldSelector(field_path="status.podIP")),
+                )
+            else:
+                if not leader_ip:
+                    raise RuntimeError("leader_ip unset for follower worker")
+                leader_env = V1EnvVar(name="LEADER_ADDR", value=leader_ip)
+            env_vars = [
+                V1EnvVar(name="PYTHONUNBUFFERED", value="1"),
+                V1EnvVar(name="NVIDIA_VISIBLE_DEVICES", value="all"),
+                V1EnvVar(
+                    name="NVIDIA_DRIVER_CAPABILITIES",
+                    value="compute,utility",
+                ),
+                V1EnvVar(name="NCCL_DEBUG", value="INFO"),
+                leader_env,
+                V1EnvVar(name="MASTER_PORT", value=master_port),
+                V1EnvVar(name="NODE_RANK", value=str(rank)),
+                V1EnvVar(name="NUM_NODES", value=str(world_size)),
+                V1EnvVar(name="NPROC_PER_NODE", value=str(gpu_n)),
+                V1EnvVar(
+                    name="NCCL_TEST_MIN_BANDWIDTH_MBPS",
+                    value=os.environ.get("NCCL_TEST_MIN_BANDWIDTH_MBPS", "0"),
+                ),
+                V1EnvVar(
+                    name="NCCL_TEST_EXPECT_IB_TRANSPORT",
+                    value=("true" if _truthy(os.environ.get("NCCL_TEST_EXPECT_IB_TRANSPORT")) else "false"),
+                ),
+                V1EnvVar(
+                    name="NCCL_TEST_STRICT_IB_PORT_ACTIVE",
+                    value=("true" if _truthy(os.environ.get("NCCL_TEST_STRICT_IB_PORT_ACTIVE")) else "false"),
+                ),
+            ]
+            req = {
+                gpu_resource_key: gpu_req,
+                "cpu": cpu_req,
+                "memory": mem_req,
+            }
+            lim = {
+                gpu_resource_key: gpu_req,
+                "cpu": cpu_lim,
+                "memory": mem_lim,
+            }
+            if worker_net and wn_name and injection_disabled:
+                req[wn_name] = wn_req
+                lim[wn_name] = wn_lim
+    
+            container = V1Container(
+                name="nccl-test",
+                image=worker_image,
+                image_pull_policy="IfNotPresent",
+                command=["/bin/bash", "/scripts/entrypoint.sh"],
+                env=env_vars,
+                resources=V1ResourceRequirements(
+                    requests=req,
+                    limits=lim,
+                ),
+                volume_mounts=[
+                    V1VolumeMount(name="scripts", mount_path="/scripts"),
+                    V1VolumeMount(
+                        name="platform-config",
+                        mount_path="/platform-config",
+                    ),
+                ],
+                ports=[V1ContainerPort(container_port=int(master_port))],
+                security_context=V1SecurityContext(
+                    run_as_user=0,
+                    capabilities=V1Capabilities(add=["IPC_LOCK", "SYS_NICE"]),
+                ),
+            )
+            return V1Pod(
+                api_version="v1",
+                kind="Pod",
+                metadata=meta,
+                spec=V1PodSpec(
+                    restart_policy="Never",
+                    node_selector={
+                        "kubernetes.io/hostname": hostname,
+                        label_key: label_value,
+                    },
+                    image_pull_secrets=image_pull_secrets or None,
+                    containers=[container],
+                    volumes=[
+                        V1Volume(
+                            name="scripts",
+                            config_map=V1ConfigMapVolumeSource(
+                                name=scripts_cm,
+                                default_mode=493,
+                            ),
+                        ),
+                        V1Volume(
+                            name="platform-config",
+                            config_map=V1ConfigMapVolumeSource(
+                                name=scripts_cm,
+                                default_mode=493,
+                                items=[
+                                    V1KeyToPath(
+                                        key="nccl-env.sh",
+                                        path="nccl-env.sh",
+                                        mode=493,
+                                    )
+                                ],
+                            ),
+                        ),
+                    ],
+                ),
+            )
+    
+        try:
+            n0 = nodes[0].metadata.name
+            name0 = worker_pod_name(0)
+            pod0 = _make_worker_pod(0, n0, leader_addr_from_field_ref=True)
+            print(f"Creating pod {name0} on node {n0}")
+            v1.create_namespaced_pod(namespace, body=pod0)
+            if worker_net and wn_name and not injection_disabled:
+                _wait_assert_kyverno_interconnect(v1, namespace, name0, wn_name, wn_req, wn_lim)
+            p0 = _wait_pod_running(v1, namespace, name0, timeout_s=300)
+            leader_ip = p0.status.pod_ip
+            if not leader_ip:
+                raise RuntimeError(f"pod {name0} has no status.pod_ip")
+            print(f"Leader pod IP for MASTER_ADDR (followers): {leader_ip}")
+            created_names.append(name0)
+    
+            for rank in range(1, world_size):
+                hostname = nodes[rank].metadata.name
+                name = worker_pod_name(rank)
+                pod = _make_worker_pod(rank, hostname, leader_addr_from_field_ref=False)
+                print(f"Creating pod {name} on node {hostname}")
+                v1.create_namespaced_pod(namespace, body=pod)
+                if worker_net and wn_name and not injection_disabled:
+                    _wait_assert_kyverno_interconnect(v1, namespace, name, wn_name, wn_req, wn_lim)
+                created_names.append(name)
+    
+            for name in created_names:
+                print(f"Waiting for pod {name} ...")
+                _wait_pod_success(v1, namespace, name, timeout_s)
+                print(f"Pod {name} succeeded")
+    
+            if created_names:
+                if print_logs:
+                    _print_leader_success_log(v1, namespace, created_names[0])
+    
+            print(
+                f"NCCL validation passed: {world_size} node(s) × {gpu_n} GPU(s)/node = "
+                f"{global_world} processes in all_reduce."
+            )
+            return 0
+        except Exception as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            traceback.print_exc()
+            _dump_logs(v1, namespace, created_names)
+            _dump_events(v1, namespace, created_names)
+            return 1
+        finally:
+            _delete_workers(v1, namespace, created_names)
+    
+    
+    def main():
+        iteration = int(_env("NCCL_TEST_ITERATIONS", "10"))
+        for i in range(iteration):
+            print(f"Running NCCL test iteration {i + 1} of {iteration}")
+            res = config_test(i, print_logs=i == iteration - 1)
+            if res != 0:
+                return res
+        return 0
+    
+    
+    if __name__ == "__main__":
+        sys.exit(main())
+    
+  nccl-env.sh: |
+
+    # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+    # SPDX-License-Identifier: Apache-2.0
+    
+    # Universal NCCL configuration (helm NCCL test + multicloud baseline)
+    export NCCL_DEBUG=INFO
+    export NCCL_DEBUG_SUBSYS=ALL
+    export NCCL_DEBUG_FILE=/tmp/nccl_debug.log
+    export NCCL_TREE_THRESHOLD=0
+    export NCCL_RING_THRESHOLD=8
+    export NCCL_BUFFSIZE=8388608
+    export NCCL_NTHREADS=32
+    export NCCL_MAX_NCHANNELS=32
+    
+    echo "=== Universal NCCL Configuration Loaded ==="
+    echo "NCCL_DEBUG: $NCCL_DEBUG"
+    echo "CUDA_VISIBLE_DEVICES: $CUDA_VISIBLE_DEVICES"
+    echo "NCCL_BUFFSIZE: $NCCL_BUFFSIZE"
+    
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nemo-helix-nccl-test-cr
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nemo-helix-nccl-test-crb
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nemo-helix-nccl-test-cr
+subjects:
+  - kind: ServiceAccount
+    name: nemo-helix-nccl-test-sa
+    namespace: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api-env-secret-generator.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nemo-helix-api-env-keygen
+  labels:
+    app.kubernetes.io/component: api-env-keygen
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "-30"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create"]
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nemo-helix-nccl-test-role
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames:
+      - nemo-helix-nccl-test-cm
+    verbs: ["get", "delete"]
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api-env-secret-generator.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nemo-helix-api-env-keygen
+  labels:
+    app.kubernetes.io/component: api-env-keygen
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "-30"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nemo-helix-api-env-keygen
+subjects:
+  - kind: ServiceAccount
+    name: nemo-helix-api-env-keygen
+    namespace: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nemo-helix-nccl-test-rb
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nemo-helix-nccl-test-role
+subjects:
+  - kind: ServiceAccount
+    name: nemo-helix-nccl-test-sa
+    namespace: nemo-helix
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/api-env-secret-generator.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nemo-helix-api-env-keygen
+  labels:
+    app.kubernetes.io/component: api-env-keygen
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "-20"
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 3
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: api-env-keygen
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: true
+      serviceAccountName: nemo-helix-api-env-keygen
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      securityContext:
+        {}
+      containers:
+        - name: api-env-keygen
+          image: "docker.io/library/python:3.12-slim"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {}
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import base64
+              import json
+              import os
+              import ssl
+              import sys
+              import urllib.error
+              import urllib.request
+
+              secret_name = os.environ["SECRET_NAME"]
+              key_name = os.environ["SECRET_KEY"]
+              namespace = os.environ["POD_NAMESPACE"]
+              api_host = os.environ["KUBERNETES_SERVICE_HOST"]
+              api_port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+              token_path = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+              ca_path = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+
+              with open(token_path, encoding="utf-8") as token_file:
+                  token = token_file.read().strip()
+
+              context = ssl.create_default_context(cafile=ca_path)
+
+              def api_request(path, method="GET", body=None):
+                  data = None
+                  headers = {
+                      "Authorization": "Bearer " + token,
+                      "Accept": "application/json",
+                  }
+                  if body is not None:
+                      data = json.dumps(body).encode("utf-8")
+                      headers["Content-Type"] = "application/json"
+                  request = urllib.request.Request(
+                      "https://{}:{}{}".format(api_host, api_port, path),
+                      data=data,
+                      headers=headers,
+                      method=method,
+                  )
+                  return urllib.request.urlopen(request, context=context, timeout=30)
+
+              secret_path = "/api/v1/namespaces/{}/secrets/{}".format(namespace, secret_name)
+              try:
+                  with api_request(secret_path) as response:
+                      secret = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+                  secret = None
+
+              if secret is not None:
+                  if secret.get("data", {}).get(key_name):
+                      print(
+                          "Secret {}/{} already contains {}; leaving it unchanged.".format(
+                              namespace,
+                              secret_name,
+                              key_name,
+                          )
+                      )
+                      sys.exit(0)
+                  print(
+                      "Secret {}/{} exists but does not contain {}; refusing to rotate or patch KEK.".format(
+                          namespace,
+                          secret_name,
+                          key_name,
+                      ),
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+              key = base64.b64encode(os.urandom(32)).decode("ascii")
+              body = {
+                  "apiVersion": "v1",
+                  "kind": "Secret",
+                  "metadata": {
+                      "name": secret_name,
+                      "namespace": namespace,
+                      "labels": {
+                          "app.kubernetes.io/managed-by": "Helm",
+                          "app.kubernetes.io/name": "nemo-helix",
+                          "app.kubernetes.io/instance": "nemo-helix",
+                          "app.kubernetes.io/part-of": "nemo-helix",
+                      },
+                      "annotations": {
+                          "helm.sh/resource-policy": "keep",
+                      },
+                  },
+                  "type": "Opaque",
+                  "stringData": {
+                      key_name: key,
+                      "NHX_INFERENCE_GATEWAY_CALLER_CONTEXT_KEY": base64.b64encode(os.urandom(32)).decode("ascii"),
+                  },
+              }
+
+              try:
+                  with api_request("/api/v1/namespaces/{}/secrets".format(namespace), method="POST", body=body) as response:
+                      if response.status not in (200, 201):
+                          raise RuntimeError("unexpected create Secret response {}".format(response.status))
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 409:
+                      raise
+                  with api_request(secret_path) as response:
+                      secret = json.load(response)
+                  if secret.get("data", {}).get(key_name):
+                      print(
+                          "Secret {}/{} already contains {}; leaving it unchanged.".format(
+                              namespace,
+                              secret_name,
+                              key_name,
+                          )
+                      )
+                      sys.exit(0)
+                  raise
+
+              print("Created Secret {}/{} with generated {}.".format(namespace, secret_name, key_name))
+          env:
+            - name: SECRET_NAME
+              value: "nemo-helix-api-env"
+            - name: SECRET_KEY
+              value: "NHX_SECRETS_DEFAULT_ENCRYPTION_KEY"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            {}
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/platform-seed-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nemo-helix-platform-seed
+  labels:
+    app.kubernetes.io/component: platform-seed
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    # Run after install and upgrade so seeding runs on fresh installs and can be re-triggered on no-op upgrade.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+    # Delete previous Job before creating the new one on upgrade (allows re-trigger on no-op upgrade).
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: platform-seed
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+    spec:
+      restartPolicy: OnFailure
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      serviceAccountName: nemo-helix-api
+      securityContext:
+        
+      containers:
+        - name: platform-seed
+          securityContext:
+            
+          image: "nvcr.io/nvidia/nemo-helix/nhx-api:0.10.0"
+          imagePullPolicy: IfNotPresent
+          command:
+            - nemo-helix
+          args:
+            - run
+            - task
+            - --task
+            - nhx.platform_seed
+          envFrom:
+            - secretRef:
+                name: nemo-helix-api-env
+          env:
+            - name: NHX_CONFIG_FILE_PATH
+              value: /etc/nhx/config.yaml
+            - name: NHX_BASE_URL
+              value: "http://nemo-helix-api:8080"
+            - name: OTEL_SERVICE_NAME
+              value: nemo-helix-platform-seed
+            
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nhx/config.yaml
+              subPath: config.yaml
+          resources:
+            {}
+      volumes:
+        - name: config
+          configMap:
+            name: nemo-helix-config
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nemo-helix-nccl-test-job
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/component: nccl-test-orchestrator
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 0
+      serviceAccountName: nemo-helix-nccl-test-sa
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      containers:
+        - name: orchestrator
+          image: "docker.io/library/python:3.12-slim"
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-lc"]
+          args:
+            - |
+              set -e
+              pip install --no-cache-dir 'kubernetes>=28.0.0' >/dev/null
+              python -u /scripts/orchestrator.py
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: HELM_HOOK
+              value: test
+            - name: HELM_HOOK_DELETE_POLICY
+              value: "before-hook-creation,hook-succeeded,hook-failed"
+            - name: NCCL_TEST_KYVERNO_ENABLE_MULTI_NODE
+              value: "false"
+            - name: NCCL_TEST_ALLOW_PLATFORM_INJECTION
+              value: "false"
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: TEST_FULLNAME
+              value: "nemo-helix-nccl-test"
+            - name: SCRIPTS_CONFIGMAP_NAME
+              value: "nemo-helix-nccl-test-cm"
+            - name: RELEASE_NAME
+              value: "nemo-helix"
+            - name: GPU_NODE_LABEL_KEY
+              value: "nvidia.com/gpu.present"
+            - name: GPU_NODE_LABEL_VALUE
+              value: "true"
+            - name: WORKER_IMAGE
+              value: "nvcr.io/nvidia/nemo-helix/nhx-automodel-training:0.10.0"
+            - name: IMAGE_PULL_SECRETS
+              value: "[\"nvcrimagepullsecret\"]"
+            - name: MASTER_PORT
+              value: "29500"
+            - name: WAIT_TIMEOUT_SECONDS
+              value: "900"
+            - name: NCCL_TEST_ITERATIONS
+              value: "3"
+            - name: WORKER_GPU_RESOURCE_KEY
+              value: "nvidia.com/gpu"
+            - name: WORKER_GPU_REQUEST
+              value: "1"
+            - name: WORKER_CPU_REQUEST
+              value: "4"
+            - name: WORKER_CPU_LIMIT
+              value: "8"
+            - name: WORKER_MEMORY_REQUEST
+              value: "8Gi"
+            - name: WORKER_MEMORY_LIMIT
+              value: "16Gi"
+            - name: NCCL_TEST_MIN_BANDWIDTH_MBPS
+              value: "8000"
+            - name: NCCL_TEST_EXPECT_IB_TRANSPORT
+              value: "false"
+            - name: NCCL_TEST_STRICT_IB_PORT_ACTIVE
+              value: "false"
+            - name: REQUIRE_RDMA_ALLOCATABLE
+              value: "false"
+            - name: RDMA_ALLOCATABLE_RESOURCE
+              value: "rdma/rdma_shared_device"
+            - name: WORKER_INTERCONNECT_RESOURCE_ENABLED
+              value: "false"
+            - name: WORKER_INTERCONNECT_RESOURCE_NAME
+              value: ""
+            - name: WORKER_INTERCONNECT_RESOURCE_REQUEST
+              value: "0"
+            - name: WORKER_INTERCONNECT_RESOURCE_LIMIT
+              value: "0"
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+      volumes:
+        - name: scripts
+          configMap:
+            name: nemo-helix-nccl-test-cm
+            defaultMode: 420
+
+---
+# Source: nemo-helix-pcai/charts/nemo-helix/templates/tests/nccl-test.yaml
+# Runs after the orchestrator Job (hook-weight 0). Deletes the scripts ConfigMap so it is not left behind if Helm hook delete races.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nemo-helix-nccl-test-clean-cm
+  namespace: nemo-helix
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: "before-hook-creation,hook-succeeded,hook-failed"
+  labels:
+    helm.sh/chart: nemo-helix-0.10.0
+    app.kubernetes.io/name: nemo-helix
+    app.kubernetes.io/instance: nemo-helix
+    app.kubernetes.io/version: "0.10.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nemo-helix
+        app.kubernetes.io/instance: nemo-helix
+        app.kubernetes.io/component: nccl-test-cleanup-configmap
+    spec:
+      restartPolicy: Never
+      serviceAccountName: nemo-helix-nccl-test-sa
+      imagePullSecrets:
+        - name: nvcrimagepullsecret
+      containers:
+        - name: configmap-cleanup
+          image: "docker.io/library/python:3.12-slim"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CM_NAME
+              value: "nemo-helix-nccl-test-cm"
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import os
+              import ssl
+              import urllib.error
+              import urllib.request
+
+              namespace = os.environ["NAMESPACE"]
+              configmap_name = os.environ["CM_NAME"]
+              api_host = os.environ["KUBERNETES_SERVICE_HOST"]
+              api_port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+              token_path = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+              ca_path = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+
+              with open(token_path, encoding="utf-8") as token_file:
+                  token = token_file.read().strip()
+
+              request = urllib.request.Request(
+                  "https://{}:{}/api/v1/namespaces/{}/configmaps/{}".format(
+                      api_host,
+                      api_port,
+                      namespace,
+                      configmap_name,
+                  ),
+                  headers={
+                      "Authorization": "Bearer " + token,
+                      "Accept": "application/json",
+                  },
+                  method="DELETE",
+              )
+
+              print("Deleting ConfigMap {} in {}".format(configmap_name, namespace))
+              try:
+                  urllib.request.urlopen(
+                      request,
+                      context=ssl.create_default_context(cafile=ca_path),
+                      timeout=30,
+                  ).close()
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+              print("ConfigMap cleanup done.")
+
+---
+# Source: nemo-helix-pcai/templates/pvc-check-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nemo-helix-pvc-check
+  namespace: nemo-helix
+  labels:
+    hpe-ezua/app: nemo-helix
+    hpe-ezua/type: vendor-service
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        hpe-ezua/app: nemo-helix
+        hpe-ezua/type: vendor-service
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: check
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - 'touch /data/.pcai-write-check && rm -f /data/.pcai-write-check && echo "shared PVC is bound and writable"'
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: nemo-helix-core-storage
+

@@ -1,0 +1,128 @@
+# NeMo Helix on HPE PCAI (AIE 1.12.1) - wrapper values
+#
+# Upstream NeMo Helix values nest under the "nemo-helix" key, which is the name
+# of the vendored subchart in charts/.
+#
+# ${DOMAIN_NAME}, ${OIDC_CLIENT_ID}, ${OIDC_CLIENT_SECRET} and ${OIDC_DOMAIN} are
+# AIE placeholders. The EzApp controller only substitutes them if they also appear
+# in EzAppConfig.spec.values - a placeholder present only here is left as literal
+# text. For a local `helm template` check that is harmless.
+
+nemo-helix:
+  # fullnameOverride is not needed: release "nemo-helix" + chart "nemo-helix"
+  # already resolves fullname to "nemo-helix".
+
+  # NGC credentials. Secret "ngc-api" with key NGC_API_KEY must exist in the
+  # namespace before install, or the chart generates one from .ngcAPIKey.
+  existingSecret: ngc-api
+  imagePullSecrets:
+    - name: nvcrimagepullsecret
+
+  core:
+    storage:
+      # Empty = cluster default StorageClass. PCAI default supports RWX.
+      storageClass: ""
+      accessModes:
+        - ReadWriteMany
+      # Chart default is 200Gi. Raised for model weights plus checkpoints.
+      size: 500Gi
+
+  # Chart default is true. We run single-node jobs only and Volcano is not installed.
+  rbac:
+    volcanoEnabled: false
+
+  # Deep-merged over baseHelixConfig by nemo-helix.calculatedConfig (mergeOverwrite),
+  # so only the keys below are changed.
+  platformConfig:
+    platform:
+      # Client-facing origin, so every pod derives the same public URLs.
+      advertised_base_url: "https://nemo-helix.${DOMAIN_NAME}"
+    auth:
+      # Chart default is false. Enabling this also brings up the Envoy auth proxy,
+      # which becomes the ingress backend (see the VirtualService below).
+      enabled: true
+      # REQUIRED, and the ONLY place this is set. Must be the exact email you
+      # log in to AIE with: the platform-seed job grants PlatformAdmin to
+      # whichever Keycloak identity matches this address. Left at the chart
+      # default (admin@example.com) nobody gets admin - everyone can still sign
+      # in and fine-tune, but no one can grant roles or manage workspaces.
+      # The EzAppConfig values block deliberately does NOT set this, because
+      # those values override the chart's own at import time.
+      admin_email: "daniel.cao@hpe.com"
+      oidc:
+        enabled: true
+        issuer: "https://keycloak.${DOMAIN_NAME}/realms/UA"
+        client_id: "${OIDC_CLIENT_ID}"
+        # email_claim / subject_claim / groups_claim default to email, sub, groups.
+        # Do NOT set auth.oidc.workload unless platform.base_url is https - the
+        # chart's auth-transport-validation template fails the render if you do.
+    jobs:
+      # baseHelixConfig has no jobs.executors list, so this is purely additive.
+      # executor_defaults.kubernetes_job already supplies the jobs service account,
+      # the launcher image and storage.pvc_name, so a profile only needs its
+      # node_selector.
+      executors:
+        - provider: cpu
+          profile: default
+          backend: kubernetes_job
+
+        # Profile A, the demo default: one RTX Pro 6000 (PCIe, no NVLink).
+        # The name MUST be "default": automodel, unsloth and rl all set
+        # default_training_execution_profile: default, so a job that omits
+        # training.execution_profile looks for gpu/default.
+        - provider: gpu
+          profile: default
+          backend: kubernetes_job
+          config:
+            node_selector:
+              nvidia.com/gpu.product: "NVIDIA-RTX-PRO-6000-Blackwell-Server-Edition"
+
+        # Profile B: 4x H200 in a single NVLink island. Select explicitly with
+        # training.execution_profile: h200-x4. Kubernetes does not know about
+        # NVLink topology, so confirm all 4 GPUs land in the same island.
+        - provider: gpu
+          profile: h200-x4
+          backend: kubernetes_job
+          config:
+            node_selector:
+              nvidia.com/gpu.product: "NVIDIA-H200-NVL"
+
+        # Profile C: 8x B300. Add when those nodes arrive and the label is known.
+        # /dev/shm defaults to 1Gi per allocated GPU; raise it for larger jobs.
+
+# ---------------------------------------------------------------------------
+# AIE / EZUA platform integration
+# ---------------------------------------------------------------------------
+ezua:
+  oidc:
+    client_id: "${OIDC_CLIENT_ID}"
+    client_secret: "${OIDC_CLIENT_SECRET}"
+    domain: "${OIDC_DOMAIN}"
+  domainName: "${DOMAIN_NAME}"
+  virtualService:
+    endpoint: "nemo-helix.${DOMAIN_NAME}"
+    istioGateway: "istio-system/ezaf-gateway"
+  authorizationPolicy:
+    # Start disabled. NeMo Helix runs its own Envoy OIDC gateway against the same
+    # Keycloak realm, so adding AIE's oauth2-proxy in front means two gatekeepers.
+    # Turn this on only if AIE needs it for the tile to work.
+    enabled: false
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+
+# Backend the VirtualService routes to.
+# With platformConfig.auth.enabled: true and envoyProxy.enabled (chart default true),
+# the chart's own ingressBackendService helper resolves to <fullname>-envoy, NOT
+# <fullname>-api. Routing to -api would bypass NeMo Helix's auth gateway.
+backend:
+  service: "nemo-helix-envoy"
+  port: 8080
+
+# Post-install check that the shared PVC bound and is writable.
+# This is a check, not a fix. If it fails on the PCAI provisioner bind race, set
+# the StorageClass volumeBindingMode to Immediate or re-run the install.
+pvcCheck:
+  enabled: true
+  pvcName: "nemo-helix-core-storage"

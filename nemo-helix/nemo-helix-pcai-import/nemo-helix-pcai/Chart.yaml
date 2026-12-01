@@ -1,0 +1,20 @@
+apiVersion: v2
+name: nemo-helix-pcai
+description: NVIDIA NeMo Helix with Studio for LLM fine-tuning on HPE PCAI (AIE 1.12.1)
+type: application
+# Strict MAJOR.MINOR.PATCH. No build metadata (+pcai.1) - the AIE importer rejects it.
+version: 0.3.2
+# Informational only. platform.image_tag comes from the subchart's own appVersion (0.10.0).
+appVersion: "0.10.0"
+
+# The subchart is vendored as charts/nemo-helix-0.10.0.tgz because the AIE
+# importer does not run `helm dependency build`. It must ALSO be declared here or
+# `helm lint` fails with "chart metadata is missing these dependencies".
+#
+# An empty repository means the chart is already present in charts/, so neither
+# helm nor the importer tries to fetch it. The version must match the vendored
+# tarball exactly. Its values nest under the key "nemo-helix".
+dependencies:
+  - name: nemo-helix
+    version: "0.10.0"
+    repository: ""
