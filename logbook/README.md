@@ -16,34 +16,6 @@ pod restarts and deletion.
 
 ## Quick start
 
-### 1. MinIO — bucket and credentials (MinIO console)
-
-Open the MinIO tile (Tools & Frameworks → MinIO → Open) and:
-
-1. **Buckets → Create Bucket** → name `loki` → Create (versioning/locking off).
-2. **Policies → Create Policy** → name `loki-bucket-rw` → paste:
-   ```json
-   {"Version":"2012-10-17","Statement":[
-     {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::loki"]},
-     {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::loki/*"]}]}
-   ```
-3. **Identity → Users → Create User** → Access Key `loki-user`, Secret Key `<STRONG_SECRET>`,
-   assign policy `loki-bucket-rw` → Save. Copy the secret now; it is not shown again.
-
-Note the S3 API endpoint for values.yaml — the in-cluster service on port 9000, **not** the
-console URL you just used: `kubectl get svc -A | grep -i minio`.
-
-<details><summary>CLI equivalent (mc)</summary>
-
-```bash
-mc alias set pcai http://<minio-svc>.<ns>.svc.cluster.local:9000 <ROOT_KEY> <ROOT_SECRET>
-mc mb pcai/loki
-mc admin policy create pcai loki-bucket-rw loki-bucket-rw.json
-mc admin user add pcai loki-user <STRONG_SECRET>
-mc admin policy attach pcai loki-bucket-rw --user loki-user
-```
-</details>
-
 ### 2. Build the chart
 
 Note: This step will not be required if you are not making any changes in the chart.
