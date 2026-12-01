@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-eso
+  namespace: test-openbao
+spec:
+  containers:
+    - name: app
+      image: busybox
+      command: ["sleep", "3600"]
+      envFrom:
+        - secretRef:
+            name: demo-db-eso         # DB_USER, DB_PASSWORD as env vars (fixed at start)
+      volumeMounts:
+        - name: db
+          mountPath: /mnt/eso         # /mnt/eso/DB_USER, /mnt/eso/DB_PASSWORD (updated on change)
+          readOnly: true
+  volumes:
+    - name: db
+      secret:
+        secretName: demo-db-eso

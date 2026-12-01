@@ -1,0 +1,25 @@
+{{- if .Values.ezua.authorizationPolicy.enabled }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ .Release.Name }}-auth-policy
+  namespace: {{ .Release.Namespace }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  selector:
+    {{- with .Values.ezua.authorizationPolicy.matchLabels }}
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint }}
+            {{- with .Values.ezua.authorizationPolicy.paths }}
+            paths:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+{{- end }}

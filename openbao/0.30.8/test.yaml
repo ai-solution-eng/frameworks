@@ -1,0 +1,1629 @@
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: secrets-store-csi-driver
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+---
+# Source: openbao/templates/csi-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-openbao-csi-provider
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+---
+# Source: openbao/templates/injector-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-openbao-agent-injector
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+---
+# Source: openbao/templates/server-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-openbao
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+---
+# Source: openbao/templates/snapshotagent-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-openbao-snapshot
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+---
+# Source: openbao/templates/added/snapshot-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openbao-snapshot-secret
+  namespace: openbao
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: "minio-root"
+  AWS_SECRET_ACCESS_KEY: "Password1234"
+---
+# Source: openbao/templates/csi-agent-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: release-name-openbao-csi-provider-agent-config
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+data:
+  config.hcl: |
+    vault {
+        "address" = "http://release-name-openbao.default.svc:8200"
+    }
+
+    cache {}
+
+    listener "unix" {
+        address = "/var/run/vault/agent.sock"
+        tls_disable = true
+    }
+---
+# Source: openbao/templates/server-config-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: release-name-openbao-config
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+data:
+  extraconfig-from-values.hcl: |-
+    
+    ui = true
+    
+    listener "tcp" {
+      tls_disable = 1
+      address = "[::]:8200"
+      cluster_address = "[::]:8201"
+      # Enable unauthenticated metrics access (necessary for Prometheus Operator)
+      #telemetry {
+      #  unauthenticated_metrics_access = "true"
+      #}
+    }
+    storage "pebbledb" {
+      path = "/openbao/data/pebbledb"
+    }
+    
+    # Example configuration for using auto-unseal, using Google Cloud KMS. The
+    # GKMS keys must already exist, and the cluster must have a service account
+    # that is authorized to access GCP KMS.
+    #seal "gcpckms" {
+    #   project     = "openbao-helm-dev"
+    #   region      = "global"
+    #   key_ring    = "openbao-helm-unseal-kr"
+    #   crypto_key  = "openbao-helm-unseal-key"
+    #}
+    
+    # Example configuration for enabling Prometheus metrics in your config.
+    #telemetry {
+    #  prometheus_retention_time = "30s"
+    #  disable_hostname = true
+    #}
+---
+# Source: openbao/templates/snapshotagent-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: release-name-openbao-snapshot
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+data:
+  S3_HOST: 10.10.33.24:9000
+  S3_BUCKET: openbao-snapshots
+  S3CMD_EXTRA_FLAG: -v
+  S3_URI: s3://openbao-snapshots
+  S3_EXPIRE_DAYS: "14"
+  BAO_AUTH_PATH: kubernetes
+  BAO_ROLE: snapshot
+  BAO_ADDR: http://release-name-openbao.default.svc:8200
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/role-secretproviderclasses-admin.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+  name: secretproviderclasses-admin-role
+rules:
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasses
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/role-secretproviderclasses-viewer.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+  name: secretproviderclasses-viewer-role
+rules:
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasses
+  verbs:
+  - get
+  - list
+  - watch
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/role-secretproviderclasspodstatuses-viewer.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+  name: secretproviderclasspodstatuses-viewer-role
+rules:
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasspodstatuses
+  verbs:
+  - get
+  - list
+  - watch
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: secretproviderclasses-role
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasspodstatuses
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - secrets-store.csi.x-k8s.io
+  resources:
+  - secretproviderclasspodstatuses/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - storage.k8s.io
+  resourceNames:
+  - secrets-store.csi.k8s.io
+  resources:
+  - csidrivers
+  verbs:
+  - get
+  - list
+  - watch
+---
+# Source: openbao/templates/csi-clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-name-openbao-csi-provider-clusterrole
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create
+---
+# Source: openbao/templates/injector-clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-name-openbao-agent-injector-clusterrole
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+rules:
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["mutatingwebhookconfigurations"]
+  verbs:
+    - "get"
+    - "list"
+    - "watch"
+    - "patch"
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/role_binding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: secretproviderclasses-rolebinding
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: secretproviderclasses-role
+subjects:
+- kind: ServiceAccount
+  name: secrets-store-csi-driver
+  namespace: default
+---
+# Source: openbao/templates/csi-clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: default-release-name-openbao-csi-provider-clusterrolebinding
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: release-name-openbao-csi-provider-clusterrole
+subjects:
+- kind: ServiceAccount
+  name: release-name-openbao-csi-provider
+  namespace: default
+---
+# Source: openbao/templates/injector-clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: default-release-name-openbao-agent-injector-binding
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: release-name-openbao-agent-injector-clusterrole
+subjects:
+- kind: ServiceAccount
+  name: release-name-openbao-agent-injector
+  namespace: default
+---
+# Source: openbao/templates/server-clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: default-release-name-openbao-server-binding
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+- kind: ServiceAccount
+  name: release-name-openbao
+  namespace: default
+---
+# Source: openbao/templates/csi-role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: release-name-openbao-csi-provider-role
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get"]
+  resourceNames:
+    - openbao-csi-provider-hmac-key
+# 'create' permissions cannot be restricted by resource name:
+# https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["create"]
+---
+# Source: openbao/templates/csi-rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-name-openbao-csi-provider-rolebinding
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: release-name-openbao-csi-provider-role
+subjects:
+- kind: ServiceAccount
+  name: release-name-openbao-csi-provider
+  namespace: default
+---
+# Source: openbao/templates/injector-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-name-openbao-agent-injector-svc
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+spec:
+  ports:
+  - name: https
+    port: 443
+    targetPort: 8080
+  selector:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    component: webhook
+---
+# Source: openbao/templates/server-headless-service.yaml
+# Service for OpenBao cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-name-openbao-internal
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    openbao-internal: "true"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: "http"
+      port: 8200
+      targetPort: 8200
+      appProtocol: HTTP
+    - name: https-internal
+      port: 8201
+      targetPort: 8201
+  selector:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    component: server
+---
+# Source: openbao/templates/server-service.yaml
+# Service for OpenBao cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-name-openbao
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    hpe-ezua/type: vendor-service
+    hpe-ezua/app: openbao
+spec:
+  # We want the servers to become available even if they're not ready
+  # since this DNS is also used for join operations.
+  publishNotReadyAddresses: true
+  ports:
+    - name: http
+      port: 8200
+      targetPort: 8200
+      appProtocol: HTTP
+    - name: https-internal
+      port: 8201
+      targetPort: 8201
+  selector:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    component: server
+---
+# Source: openbao/templates/ui-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-name-openbao-ui
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao-ui
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    hpe-ezua/type: vendor-service
+    hpe-ezua/app: openbao
+spec:
+  selector:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    component: server
+  publishNotReadyAddresses: true
+  ports:
+    - name: http
+      port: 8200
+      targetPort: 8200
+  type: ClusterIP
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/secrets-store-csi-driver.yaml
+kind: DaemonSet
+apiVersion: apps/v1
+metadata:
+  name: release-name-secrets-store-csi-driver
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+spec:
+  selector:
+    matchLabels:
+      app: secrets-store-csi-driver
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: "release-name"
+        app.kubernetes.io/managed-by: "Helm"
+        app.kubernetes.io/name: "secrets-store-csi-driver"
+        app.kubernetes.io/version: "1.6.2"
+        app: secrets-store-csi-driver
+        helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+      annotations:
+        kubectl.kubernetes.io/default-container: secrets-store
+    spec:
+      automountServiceAccountToken: true
+      serviceAccountName: secrets-store-csi-driver
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: type
+                operator: NotIn
+                values:
+                - virtual-kubelet
+      containers:
+        - name: node-driver-registrar
+          image: "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.16.0"
+          args:
+            - --v=5
+            - --csi-address=/csi/csi.sock
+            - --kubelet-registration-path=/var/lib/kubelet/plugins/csi-secrets-store/csi.sock
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: plugin-dir
+              mountPath: /csi
+            - name: registration-dir
+              mountPath: /registration
+          resources:
+            limits:
+              cpu: 100m
+              memory: 100Mi
+            requests:
+              cpu: 10m
+              memory: 20Mi
+        - name: secrets-store
+          image: "registry.k8s.io/csi-secrets-store/driver:v1.6.2"
+          args:
+            - "--endpoint=$(CSI_ENDPOINT)"
+            - "--nodeid=$(KUBE_NODE_NAME)"
+            - "--provider-volume=/var/run/secrets-store-csi-providers"
+            - "--additional-provider-volume-paths=/etc/kubernetes/secrets-store-csi-providers"
+            - "--enable-secret-rotation=true"
+            - "--rotation-poll-interval=2m"
+            - "--metrics-addr=:8095"
+            - "--provider-health-check-interval=2m"
+            - "--max-call-recv-msg-size=4194304"
+          env:
+          - name: CSI_ENDPOINT
+            value: unix:///csi/csi.sock
+          - name: KUBE_NODE_NAME
+            valueFrom:
+              fieldRef:
+                apiVersion: v1
+                fieldPath: spec.nodeName
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          ports:
+            - containerPort: 9808
+              name: healthz
+              protocol: TCP
+            - containerPort: 8095
+              name: metrics
+              protocol: TCP
+          livenessProbe:
+              failureThreshold: 5
+              httpGet:
+                path: /healthz
+                port: healthz
+              initialDelaySeconds: 30
+              timeoutSeconds: 10
+              periodSeconds: 15
+          volumeMounts:
+            - name: plugin-dir
+              mountPath: /csi
+            - name: mountpoint-dir
+              mountPath: /var/lib/kubelet/pods
+              mountPropagation: Bidirectional
+            - name: providers-dir
+              mountPath: /var/run/secrets-store-csi-providers
+            - name: providers-dir-0
+              mountPath: "/etc/kubernetes/secrets-store-csi-providers"
+          resources:
+            limits:
+              cpu: 200m
+              memory: 200Mi
+            requests:
+              cpu: 50m
+              memory: 100Mi
+        - name: liveness-probe
+          image: "registry.k8s.io/sig-storage/livenessprobe:v2.18.0"
+          imagePullPolicy: IfNotPresent
+          args:
+          - --csi-address=/csi/csi.sock
+          - --probe-timeout=3s
+          - --http-endpoint=0.0.0.0:9808
+          - -v=2
+          volumeMounts:
+            - name: plugin-dir
+              mountPath: /csi
+          resources:
+            limits:
+              cpu: 100m
+              memory: 100Mi
+            requests:
+              cpu: 10m
+              memory: 20Mi
+      volumes:
+        - name: mountpoint-dir
+          hostPath:
+            path: /var/lib/kubelet/pods
+            type: DirectoryOrCreate
+        - name: registration-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins_registry/
+            type: Directory
+        - name: plugin-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/csi-secrets-store/
+            type: DirectoryOrCreate
+        - name: providers-dir
+          hostPath:
+            path: /var/run/secrets-store-csi-providers
+            type: DirectoryOrCreate
+        - name: providers-dir-0
+          hostPath:
+            path: "/etc/kubernetes/secrets-store-csi-providers"
+            type: DirectoryOrCreate
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
+---
+# Source: openbao/templates/csi-daemonset.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: release-name-openbao-csi-provider
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-csi-provider
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+spec:
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao-csi-provider
+      app.kubernetes.io/instance: release-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openbao-csi-provider
+        app.kubernetes.io/instance: release-name
+    spec:
+      
+      serviceAccountName: release-name-openbao-csi-provider
+      containers:
+        - name: openbao-csi-provider
+          
+          
+          securityContext:
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          image: "quay.io/openbao/openbao-csi-provider:2.0.3"
+          imagePullPolicy: IfNotPresent
+          args:
+            - --endpoint=/provider/openbao.sock
+            - --debug=false
+            - --hmac-secret-name=openbao-csi-provider-hmac-key
+          env:
+            - name: VAULT_ADDR
+              value: "unix:///var/run/vault/agent.sock"
+          volumeMounts:
+            - name: providervol
+              mountPath: "/provider"
+            - name: agent-unix-socket
+              mountPath: /var/run/vault
+          livenessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            failureThreshold: 2
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            failureThreshold: 2
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 3
+        - name: openbao-agent
+          image: "quay.io/openbao/openbao:2.7.3"
+          imagePullPolicy: IfNotPresent
+          
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              umask 0007
+              exec bao "$@"
+            - bao
+            - agent
+            - -config=/etc/vault/config.hcl
+          ports:
+            - containerPort: 8200
+          env:
+            - name: BAO_LOG_LEVEL
+              value: "info"
+            - name: BAO_LOG_FORMAT
+              value: "standard"
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsUser: 100
+            runAsGroup: 1000
+          volumeMounts:
+            - name: agent-config
+              mountPath: /etc/vault/config.hcl
+              subPath: config.hcl
+              readOnly: true
+            - name: agent-unix-socket
+              mountPath: /var/run/vault
+      volumes:
+        - name: providervol
+          hostPath:
+            path: /etc/kubernetes/secrets-store-csi-providers
+        - name: agent-config
+          configMap:
+            name: release-name-openbao-csi-provider-agent-config
+        - name: agent-unix-socket
+          emptyDir:
+            medium: Memory
+---
+# Source: openbao/templates/injector-deployment.yaml
+# Deployment for the injector
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-name-openbao-agent-injector
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    component: webhook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao-agent-injector
+      app.kubernetes.io/instance: release-name
+      component: webhook
+  
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openbao-agent-injector
+        app.kubernetes.io/instance: release-name
+        component: webhook
+    spec:
+      
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: openbao-agent-injector
+                  app.kubernetes.io/instance: "release-name"
+                  component: webhook
+              topologyKey: kubernetes.io/hostname
+  
+      
+      
+      
+      serviceAccountName: "release-name-openbao-agent-injector"
+      
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsGroup: 1000
+        runAsUser: 100
+        fsGroup: 1000
+      hostNetwork: false
+      containers:
+        - name: sidecar-injector
+          
+          image: "docker.io/hashicorp/vault-k8s:1.7.6"
+          imagePullPolicy: "IfNotPresent"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: AGENT_INJECT_LISTEN
+              value: :8080
+            - name: AGENT_INJECT_LOG_LEVEL
+              value: info
+            - name: AGENT_INJECT_VAULT_ADDR
+              value: http://release-name-openbao.default.svc:8200
+            - name: AGENT_INJECT_VAULT_AUTH_PATH
+              value: auth/kubernetes
+            - name: AGENT_INJECT_VAULT_IMAGE
+              value: "quay.io/openbao/openbao:2.7.3"
+            - name: AGENT_INJECT_TLS_AUTO
+              value: release-name-openbao-agent-injector-cfg
+            - name: AGENT_INJECT_TLS_AUTO_HOSTS
+              value: release-name-openbao-agent-injector-svc,release-name-openbao-agent-injector-svc.default,release-name-openbao-agent-injector-svc.default.svc
+            - name: AGENT_INJECT_LOG_FORMAT
+              value: standard
+            - name: AGENT_INJECT_REVOKE_ON_SHUTDOWN
+              value: "false"
+            - name: AGENT_INJECT_TELEMETRY_PATH
+              value: "/metrics"
+            - name: AGENT_INJECT_CPU_REQUEST
+              value: "250m"
+            - name: AGENT_INJECT_CPU_LIMIT
+              value: "500m"
+            - name: AGENT_INJECT_MEM_REQUEST
+              value: "64Mi"
+            - name: AGENT_INJECT_MEM_LIMIT
+              value: "128Mi"
+            - name: AGENT_INJECT_DEFAULT_TEMPLATE
+              value: "map"
+            - name: AGENT_INJECT_TEMPLATE_CONFIG_EXIT_ON_RETRY_FAILURE
+              value: "true"
+            
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          args:
+            - agent-inject
+            - 2>&1
+          livenessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+              scheme: HTTPS
+            failureThreshold: 2
+            initialDelaySeconds: 5
+            periodSeconds: 2
+            successThreshold: 1
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+              scheme: HTTPS
+            failureThreshold: 2
+            initialDelaySeconds: 5
+            periodSeconds: 2
+            successThreshold: 1
+            timeoutSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+              scheme: HTTPS
+            failureThreshold: 12
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 5
+---
+# Source: openbao/templates/server-statefulset.yaml
+# StatefulSet to run the actual openbao server cluster.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: release-name-openbao
+  namespace: default
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    hpe-ezua/type: vendor-service
+    hpe-ezua/app: openbao
+spec:
+  serviceName: release-name-openbao-internal
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  updateStrategy:
+    type: OnDelete
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: release-name
+      component: server
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: openbao-0.30.8
+        app.kubernetes.io/name: openbao
+        app.kubernetes.io/instance: release-name
+        hpe-ezua/type: vendor-service
+        hpe-ezua/app: openbao
+        component: server
+    spec:
+      
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: openbao
+                  app.kubernetes.io/instance: "release-name"
+                  component: server
+              topologyKey: kubernetes.io/hostname
+  
+      
+      
+      
+      terminationGracePeriodSeconds: 10
+      serviceAccountName: release-name-openbao
+      
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsGroup: 1000
+        runAsUser: 100
+        fsGroup: 1000
+      hostNetwork: false
+      volumes:
+        
+        - name: config
+          configMap:
+            name: release-name-openbao-config
+  
+        - name: home
+          emptyDir: {}
+      containers:
+        - name: openbao
+          
+          image: "quay.io/openbao/openbao:2.7.3"
+          imagePullPolicy: IfNotPresent
+          command:
+          - "/bin/sh"
+          - "-ec"
+          args: 
+          - |
+            cp /openbao/config/extraconfig-from-values.hcl /tmp/storageconfig.hcl;
+            [ -n "${HOST_IP}" ] && sed -Ei "s|HOST_IP|${HOST_IP?}|g" /tmp/storageconfig.hcl;
+            [ -n "${POD_IP}" ] && sed -Ei "s|POD_IP|${POD_IP?}|g" /tmp/storageconfig.hcl;
+            [ -n "${HOSTNAME}" ] && sed -Ei "s|HOSTNAME|${HOSTNAME?}|g" /tmp/storageconfig.hcl;
+            [ -n "${API_ADDR}" ] && sed -Ei "s|API_ADDR|${API_ADDR?}|g" /tmp/storageconfig.hcl;
+            [ -n "${TRANSIT_ADDR}" ] && sed -Ei "s|TRANSIT_ADDR|${TRANSIT_ADDR?}|g" /tmp/storageconfig.hcl;
+            [ -n "${RAFT_ADDR}" ] && sed -Ei "s|RAFT_ADDR|${RAFT_ADDR?}|g" /tmp/storageconfig.hcl;
+            /usr/local/bin/docker-entrypoint.sh bao server -config=/tmp/storageconfig.hcl 
+   
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: BAO_K8S_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: BAO_K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: BAO_ADDR
+              value: "http://127.0.0.1:8200"
+            - name: BAO_API_ADDR
+              value: "http://$(POD_IP):8200"
+            - name: SKIP_CHOWN
+              value: "true"
+            - name: SKIP_SETCAP
+              value: "true"
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: BAO_CLUSTER_ADDR
+              value: "https://$(HOSTNAME).release-name-openbao-internal:8201"
+            - name: HOME
+              value: "/home/openbao"
+            
+            
+            
+          volumeMounts:
+          
+            - name: audit
+              mountPath: /openbao/audit
+  
+  
+    
+            - name: data
+              mountPath: /openbao/data
+    
+  
+  
+            - name: config
+              mountPath: /openbao/config
+  
+            - name: home
+              mountPath: /home/openbao
+          ports:
+            - containerPort: 8200
+              name: http
+            - containerPort: 8201
+              name: https-internal
+            - containerPort: 8202
+              name: http-rep
+          readinessProbe:
+            # Check status; unsealed openbao servers return 0
+            # The exit code reflects the seal status:
+            #   0 - unsealed
+            #   1 - error
+            #   2 - sealed
+            exec:
+              command: ["/bin/sh", "-ec", "bao status -tls-skip-verify"]
+            failureThreshold: 2
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 3
+          lifecycle:
+            # openbao container doesn't receive SIGTERM from Kubernetes
+            # and after the grace period ends, Kube sends SIGKILL.  This
+            # causes issues with graceful shutdowns such as deregistering itself
+            # from Consul (zombie services).
+            preStop:
+              exec:
+                command: [
+                    "/bin/sh", "-c",
+                    # Adding a sleep here to give the pod eviction a
+                    # chance to propagate, so requests will not be made
+                    # to this pod while it's terminating
+                    "sleep 5 && kill -SIGTERM $(pidof bao)",
+                  ]
+      
+  
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: data
+      
+      
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+      
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: audit
+      
+      
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+---
+# Source: openbao/templates/snapshotagent-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+  name: release-name-openbao-snapshot
+  namespace: default
+spec:
+  concurrencyPolicy: Forbid
+  schedule: "*/15 * * * *"
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openbao
+        app.kubernetes.io/instance: release-name
+        app.kubernetes.io/component: snapshot-agent
+    spec:
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: openbao
+            app.kubernetes.io/instance: release-name
+            app.kubernetes.io/component: snapshot-agent
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: release-name-openbao-snapshot
+          
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            runAsGroup: 1000
+            runAsUser: 100
+            fsGroup: 1000
+          
+          
+          
+          containers:
+          - name: bao-snapshot
+            envFrom:
+            - configMapRef:
+                name: release-name-openbao-snapshot
+            env:
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_SECRET_ACCESS_KEY
+                  name: openbao-snapshot-secret
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_ACCESS_KEY_ID
+                  name: openbao-snapshot-secret
+            
+            
+            image: ghcr.io/openbao/openbao-snapshot-agent:0.4.5
+            
+            
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - name: snapshot-dir
+                mountPath: /bao-snapshots
+            imagePullPolicy: IfNotPresent
+          volumes:
+          - name: snapshot-dir
+            emptyDir: {}
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/csidriver.yaml
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: secrets-store.csi.k8s.io
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+spec:
+  podInfoOnMount: true
+  attachRequired: false
+  # Added in Kubernetes 1.16 with default mode of Persistent. Secrets store csi driver needs Ephermeral to be set.
+  volumeLifecycleModes:
+  - Ephemeral
+  requiresRepublish: true
+---
+# Source: openbao/templates/injector-mutating-webhook.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: release-name-openbao-agent-injector-cfg
+  labels:
+    app.kubernetes.io/name: openbao-agent-injector
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+webhooks:
+  - name: vault.hashicorp.com
+    failurePolicy: Ignore
+    matchPolicy: Exact
+    sideEffects: None
+    timeoutSeconds: 30
+    admissionReviewVersions: ["v1", "v1beta1"]
+    clientConfig:
+      service:
+        name: release-name-openbao-agent-injector-svc
+        namespace: default
+        path: "/mutate"
+      caBundle: ""
+    rules:
+      - operations: ["CREATE", "UPDATE"]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+    objectSelector:
+      matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+        - openbao-agent-injector
+---
+# Source: openbao/templates/prometheus-servicemonitor.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: release-name-openbao
+  namespace: default
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/managed-by: Helm
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      app.kubernetes.io/instance: release-name
+      openbao-internal: "true"
+  endpoints:
+  - port: http
+    interval: 30s
+    scrapeTimeout: 10s
+    scheme: http
+    path: /v1/sys/metrics
+    params:
+      format:
+      - prometheus
+    tlsConfig:
+      insecureSkipVerify: true
+  namespaceSelector:
+    matchNames:
+      - default
+---
+# Source: openbao/templates/virtualservice.yaml
+#More information https://docs.ezmeral.hpe.com/unified-analytics/15/ManageClusters/importing-applications.html?hl=import
+apiVersion: networking.istio.io/v1alpha3
+kind: VirtualService
+metadata:
+  name: release-name-openbao
+  labels:
+    helm.sh/chart: openbao-0.30.8
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/instance: release-name
+    app.kubernetes.io/version: v2.7.3
+    app.kubernetes.io/managed-by: Helm
+spec:
+  gateways:
+    - istio-system/ezaf-gateway
+  hosts:
+    - openbao.${DOMAIN_NAME}
+  http:
+    - match:
+        - uri:
+            prefix: /
+      rewrite:
+        uri: /
+      route:
+        - destination:
+            host: release-name-openbao.default.svc.cluster.local
+            port:
+              number: 8200
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/crds-upgrade-hook.yaml
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-secrets-store-csi-driver-upgrade-crds
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "1"
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/keep-crds-upgrade-hook.yaml
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-name-secrets-store-csi-driver-keep-crds
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "2"
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/crds-upgrade-hook.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-name-secrets-store-csi-driver-upgrade-crds
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "1"
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "create", "update", "patch"]
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/keep-crds-upgrade-hook.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-name-secrets-store-csi-driver-keep-crds
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "2"
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "patch"]
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/crds-upgrade-hook.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: release-name-secrets-store-csi-driver-upgrade-crds
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "1"
+subjects:
+  - kind: ServiceAccount
+    name: release-name-secrets-store-csi-driver-upgrade-crds
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: release-name-secrets-store-csi-driver-upgrade-crds
+  apiGroup: rbac.authorization.k8s.io
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/keep-crds-upgrade-hook.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: release-name-secrets-store-csi-driver-keep-crds
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+    helm.sh/hook-weight: "2"
+subjects:
+  - kind: ServiceAccount
+    name: release-name-secrets-store-csi-driver-keep-crds
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: release-name-secrets-store-csi-driver-keep-crds
+  apiGroup: rbac.authorization.k8s.io
+---
+# Source: openbao/templates/tests/server-test.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: release-name-openbao-server-test
+  namespace: default
+  annotations:
+    "helm.sh/hook": test
+spec:
+  
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+    runAsNonRoot: true
+    runAsGroup: 1000
+    runAsUser: 100
+    fsGroup: 1000
+  containers:
+    - name: release-name-server-test
+      image: quay.io/openbao/openbao:2.7.3
+      securityContext:
+        allowPrivilegeEscalation: false
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: VAULT_ADDR
+          value: http://release-name-openbao.default.svc:8200
+        
+      command:
+        - /bin/sh
+        - -c
+        - |
+          echo "Checking for sealed info in 'bao status' output"
+          ATTEMPTS=10
+          n=0
+          until [ "$n" -ge $ATTEMPTS ]
+          do
+            echo "Attempt" $n...
+            bao status -format yaml | grep -E '^sealed: (true|false)' && break
+            n=$((n+1))
+            sleep 5
+          done
+          if [ $n -ge $ATTEMPTS ]; then
+            echo "timed out looking for sealed info in 'bao status' output"
+            exit 1
+          fi
+
+          exit 0
+      volumeMounts:
+  volumes:
+  restartPolicy: Never
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/crds-upgrade-hook.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: secrets-store-csi-driver-upgrade-crds
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      name: release-name-secrets-store-csi-driver-upgrade-crds
+    spec:
+      serviceAccountName: release-name-secrets-store-csi-driver-upgrade-crds
+      restartPolicy: Never
+      containers:
+      - name: crds-upgrade
+        image: "registry.k8s.io/csi-secrets-store/driver-crds:v1.6.2"
+        args:
+        - apply
+        - -f
+        - crds/
+        imagePullPolicy: IfNotPresent
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
+---
+# Source: openbao/charts/secrets-store-csi-driver/templates/keep-crds-upgrade-hook.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: secrets-store-csi-driver-keep-crds
+  namespace: default
+  labels:
+    app.kubernetes.io/instance: "release-name"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/name: "secrets-store-csi-driver"
+    app.kubernetes.io/version: "1.6.2"
+    app: secrets-store-csi-driver
+    helm.sh/chart: "secrets-store-csi-driver-1.6.2"
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "20"
+    helm.sh/hook-delete-policy: "hook-succeeded,before-hook-creation"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      name: release-name-secrets-store-csi-driver-keep-crds
+    spec:
+      serviceAccountName: release-name-secrets-store-csi-driver-keep-crds
+      restartPolicy: Never
+      containers:
+      - name: crds-keep
+        image: "registry.k8s.io/csi-secrets-store/driver-crds:v1.6.2"
+        args:
+        - patch
+        - crd
+        - secretproviderclasses.secrets-store.csi.x-k8s.io
+        - secretproviderclasspodstatuses.secrets-store.csi.x-k8s.io
+        - -p
+        - '{"metadata":{"annotations": {"helm.sh/resource-policy": "keep"}}}'
+        imagePullPolicy: IfNotPresent
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
