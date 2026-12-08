@@ -1,0 +1,23 @@
+{{- if .Values.ezua.authorizationPolicy.enabled }}
+# Puts the OpenCost UI behind the PCAI (Keycloak) login via the platform
+# oauth2-proxy ext-authz provider. Lives in istio-system, not the app ns.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ printf "%s-%s-auth-policy" .Release.Name .Chart.Name }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | required ".Values.ezua.authorizationPolicy.namespace is required !" }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName | required ".Values.ezua.authorizationPolicy.providerName is required !" }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+            - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required !" }}
+  selector:
+    {{- with .Values.ezua.authorizationPolicy.matchLabels }}
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}
