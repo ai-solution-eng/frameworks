@@ -1,6 +1,11 @@
 apiVersion: v2
 appVersion: 4.75.0
 dependencies:
+- alias: clickhouseOperator
+  condition: clickhouseOperator.enabled
+  name: clickhouse-operator-helm
+  repository: oci://ghcr.io/clickhouse
+  version: 0.0.8
 - alias: postgresql
   condition: postgresql.deploy
   name: postgres
@@ -35,4 +40,4 @@ sources:
 - https://github.com/langfuse/langfuse
 - https://github.com/langfuse/langfuse-k8s
 type: application
-version: 2.2.4
+version: 2.2.4-pcai.3

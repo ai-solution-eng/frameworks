@@ -344,9 +344,29 @@ Get value of a specific environment variable from additionalEnv if it exists
     NextAuth related configurations by environment variables
     Compare with https://langfuse.com/self-hosting/configuration#environment-variables
 */}}
+{{/*
+    Resolved browser-facing URL of the site. NextAuth builds redirects, OAuth
+    callbacks and email links from it, so it must never be an in-cluster name and
+    must never fall back to localhost. When langfuse.nextauth.url is empty it is
+    derived from ezua.virtualService.endpoint, so the VirtualService host and what
+    the app believes its URL is cannot drift apart. On PCAI that endpoint is
+    ${RELEASE_NAME}.${DOMAIN_NAME}, substituted by the platform at import time.
+*/}}
+{{- define "langfuse.nextauthUrl" -}}
+{{- $url := .Values.langfuse.nextauth.url -}}
+{{- if not $url -}}
+  {{- $endpoint := required "Set either langfuse.nextauth.url or ezua.virtualService.endpoint (on PCAI it defaults to ${RELEASE_NAME}.${DOMAIN_NAME}): NEXTAUTH_URL is derived from it, and NextAuth redirects and email links are built from that URL." .Values.ezua.virtualService.endpoint -}}
+  {{- $url = $endpoint -}}
+  {{- if not (regexMatch "^(?i)https?://" $url) -}}
+    {{- $url = printf "https://%s" $url -}}
+  {{- end -}}
+{{- end -}}
+{{- $url -}}
+{{- end -}}
+
 {{- define "langfuse.nextauthEnv" -}}
 - name: NEXTAUTH_URL
-  value: {{ .Values.langfuse.nextauth.url | quote }}
+  value: {{ include "langfuse.nextauthUrl" . | quote }}
 - name: NEXTAUTH_SECRET
   {{- include "langfuse.getAppSecretValue" (dict "root" . "key" "langfuse.nextauth.secret" "value" .Values.langfuse.nextauth.secret "secretKey" "nextauth-secret") | nindent 2 }}
 {{- if and (hasKey .Values.langfuse "auth") (hasKey .Values.langfuse.auth "disableUsernamePassword") }}
@@ -994,7 +1014,7 @@ over https when the ingress terminates TLS or web itself is served over https
 {{- if $gw.publicUrl -}}
 {{- $gw.publicUrl -}}
 {{- else if and $gw.ingress.enabled $gw.ingress.hosts -}}
-{{- $scheme := ternary "https" "http" (or $gw.ingress.tls.enabled (hasPrefix "https://" (.Values.langfuse.nextauth.url | default "" | lower))) -}}
+{{- $scheme := ternary "https" "http" (or $gw.ingress.tls.enabled (hasPrefix "https://" (include "langfuse.nextauthUrl" . | lower))) -}}
 {{- printf "%s://%v" $scheme (first $gw.ingress.hosts) -}}
 {{- end -}}
 {{- end -}}

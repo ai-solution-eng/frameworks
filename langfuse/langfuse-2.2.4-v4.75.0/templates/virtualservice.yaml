@@ -19,6 +19,6 @@ spec:
         uri: /
       route:
         - destination:
-            host: {{ .Chart.Name }}-web.{{ .Release.Namespace }}.svc.cluster.local
+            host: {{ include "langfuse.fullname" . }}-web.{{ .Release.Namespace }}.svc.cluster.local
             port:
               number: {{ .Values.langfuse.web.service.externalPort | default .Values.langfuse.web.service.port }}

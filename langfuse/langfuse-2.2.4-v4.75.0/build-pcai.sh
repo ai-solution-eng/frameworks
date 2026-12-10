@@ -23,6 +23,14 @@ CHART_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CHART_DIR/.." && pwd)"
 cd "$CHART_DIR"
 
+# Chart.lock pins postgres/valkey/seaweedfs to HTTP chart repositories and the
+# ClickHouse operator to ghcr.io. 'helm dependency build' resolves against Chart.lock
+# but needs the repositories registered by name, so add them (idempotent) first.
+echo "==> helm repo add (idempotent)"
+helm repo add groundhog2k https://groundhog2k.github.io/helm-charts/ >/dev/null 2>&1 || true
+helm repo add valkey https://valkey-io.github.io/valkey-helm >/dev/null 2>&1 || true
+helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm >/dev/null 2>&1 || true
+
 echo "==> helm dependency build"
 helm dependency build .
 

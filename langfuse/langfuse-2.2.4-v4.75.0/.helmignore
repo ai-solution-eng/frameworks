@@ -24,3 +24,6 @@
 
 # Local deployment values - never commit or package
 values-override.yaml
+
+# HPE build helper - not part of the shipped chart
+build-pcai.sh
