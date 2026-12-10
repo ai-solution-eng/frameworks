@@ -17,8 +17,16 @@ spec:
           # if there are no namespace resource defined leave only .Release.Namespace
           namespaces:
           - {{ .Release.Namespace }}
+          # Pods are deliberately NOT labeled. The platform policy
+          # assign-custom-scheduler-for-ezua-user-vendor-pods matches Pods with
+          # hpe-ezua/type: vendor-service and rewrites spec.schedulerName, but that
+          # field is immutable after creation. That policy has no operations
+          # restriction, so it also fires on UPDATE and the API then rejects every
+          # pod update — including the Job controller's removal of
+          # batch.kubernetes.io/job-tracking. The Job never completes and Job-based
+          # operators (clickhouse-operator's version probe) block forever.
+          # The platform's component grouping only needs the workload/Service labels.
           kinds:
-          - Pod
           - Deployment
           - Service
     mutate:

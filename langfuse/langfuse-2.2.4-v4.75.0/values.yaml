@@ -68,7 +68,7 @@ langfuse:
   # Feature flags
   features:
     # -- Whether or not to report basic usage statistics to a centralized server.
-    telemetryEnabled: true
+    telemetryEnabled: false
     # -- Disable public sign up
     signUpDisabled: false
     # -- Enable experimental features
@@ -218,7 +218,7 @@ langfuse:
   web:
     image:
       # -- The image repository to use for the langfuse web pods.
-      repository: docker.langfuse.com/langfuse/langfuse
+      repository: docker.io/langfuse/langfuse
       # -- The tag to use for the langfuse web pods. Using `langfuse.image.tag` if not set.
       tag: Null
       # -- The pull policy to use for the langfuse web pods. Using `langfuse.image.pullPolicy` if not set.
@@ -267,8 +267,17 @@ langfuse:
       # -- Annotations for the langfuse web application service
       annotations: {}
 
-    # -- Resources for the langfuse web pods. Defaults to the global resources
-    resources: {}
+    # -- Resources for the langfuse web pods. Defaults to the global resources.
+    # PCAI default: explicit requests/limits so the pod is Burstable, not BestEffort.
+    # BestEffort pods are evicted first under node memory pressure, which can kill
+    # the container in the middle of the ClickHouse/Postgres migrations at first boot.
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 6Gi
 
     # -- Number of replicas to use if HPA is not enabled. Defaults to the global replicas
     replicas: null
@@ -370,7 +379,7 @@ langfuse:
     hostAliases: []
     image:
       # -- The image repository to use for the langfuse worker pods
-      repository: docker.langfuse.com/langfuse/langfuse-worker
+      repository: docker.io/langfuse/langfuse-worker
       # -- The tag to use for the langfuse worker pods. Using `langfuse.image.tag` if not set.
       tag: Null
       # -- The pull policy to use for the langfuse worker pods. Using `langfuse.image.pullPolicy` if not set.
@@ -405,8 +414,15 @@ langfuse:
       additionalEnv: []
       # -- Secrets or ConfigMap of additional environment variables to be added to all langfuse worker pods. See [documentation](https://langfuse.com/docs/deployment/self-host#configuring-environment-variables) for details.
       additionalEnvFrom: []
-    # -- Resources for the langfuse worker pods. Defaults to the global resources
-    resources: {}
+    # -- Resources for the langfuse worker pods. Defaults to the global resources.
+    # PCAI default: see langfuse.web.resources — same BestEffort/eviction rationale.
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 6Gi
 
     # -- Number of replicas to use if HPA is not enabled. Defaults to the global replicas
     replicas: null
@@ -677,8 +693,13 @@ langfuse:
 
   # NextAuth configuration
   nextauth:
-    # -- When deploying to production, set the `nextauth.url` value to the canonical URL of your site.
-    url: http://localhost:3000
+    # -- Canonical, browser-facing URL of the site. NextAuth builds redirects, OAuth
+    # callbacks and email links from it, so it must match what users type in the browser.
+    # Leave empty on PCAI: it is derived from ezua.virtualService.endpoint as
+    # https://<endpoint> (i.e. https://${RELEASE_NAME}.${DOMAIN_NAME}). Set it explicitly
+    # only when the public URL is not the VirtualService host, e.g. an external load
+    # balancer or a different DNS name in front of the gateway.
+    url: ""
     # -- NextAuth secret for JWT encryption and email token hashing. Leave empty to auto-generate on first install (persisted in `<release>-app`); override with value/secretKeyRef to pin.
     secret:
       value: ""
@@ -931,6 +952,43 @@ redis:
     # -- Enable the bundled Valkey Prometheus exporter sidecar.
     enabled: false
 
+# ClickHouse operator (bundled sub-chart)
+# The Langfuse chart does not run ClickHouse itself: it creates ClickHouseCluster and
+# KeeperCluster custom resources, and this operator turns them into pods, services and
+# PVCs. Bundling it gives one tgz and a correct install order - operator and CRs land in
+# the same release, so there is no separate "import the clickhouse app first" step and no
+# silent stall when that second app was never reconciled.
+# Set enabled: false (and install the operator once per cluster) when running more than
+# one Langfuse release in the same cluster: two operators would reconcile the same CRs.
+clickhouseOperator:
+  # -- Deploy the ClickHouse operator as part of this release.
+  # Default false: PCAI's EzApp installer job runs helm with a hardcoded 128Mi memory
+  # limit, and the operator's two CRDs are ~1MB of rendered YAML, so helm is OOMKilled
+  # (exit 137) before it applies anything. Install clickhouse-operator-0.0.8 as its own
+  # framework first, then import this chart.
+  # Set true only on a platform whose installer gives the helm job >= 512Mi.
+  enabled: false
+  manager:
+    pod:
+      # -- Mark the operator as a platform component (PCAI vendor labels).
+      labels:
+        hpe-ezua/app: clickhouse-operator
+        hpe-ezua/type: vendor
+    # The upstream chart defaults to a 128Mi limit, which is OOMKilled (exit 137) on
+    # clusters with a few hundred namespaces: the controller CrashLoops and no ClickHouse
+    # is ever created. See clickhouse-operator-0.0.8/porting.md.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  # Air-gapped / mirrored clusters: prefix every operator image with the local registry,
+  # e.g. global.imageRegistry: "mirror.example.com".
+  # global:
+  #   imageRegistry: ""
+
 # ClickHouse Configuration
 # Deploys ClickHouse via the upstream ClickHouse/clickhouse-operator (apiVersion
 # `clickhouse.com/v1alpha1`). The operator is alpha-quality at the time of writing — review
@@ -988,7 +1046,12 @@ clickhouse:
       pullSecrets: []
     storage:
       # -- Persistent volume size for each ClickHouse pod.
-      size: 100Gi
+      # PCAI default: 50Gi. Upstream's 100Gi commonly exceeds the project/namespace
+      # quota on a customer cluster, leaving the PVC Pending and the import stuck in
+      # helm --wait until it times out. Measured on the lab cluster: ~7.8GiB after
+      # 33 days of demo traffic (~0.65GiB/week). Size this at import time: an existing
+      # PVC can only be grown if the StorageClass sets allowVolumeExpansion: true.
+      size: 50Gi
       # -- StorageClass for ClickHouse PVCs. Leave empty to use the cluster default.
       className: ""
       accessModes:
@@ -1031,7 +1094,8 @@ clickhouse:
       pullSecrets: []
     storage:
       # -- Persistent volume size for each Keeper pod.
-      size: 20Gi
+      # PCAI default: 5Gi (3 replicas -> 15Gi total). Measured usage: ~60MiB per pod.
+      size: 5Gi
       # -- StorageClass for Keeper PVCs. Leave empty to use the cluster default.
       className: ""
       accessModes:
