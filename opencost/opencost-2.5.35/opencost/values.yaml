@@ -577,7 +577,9 @@ opencost:
       # -- (bool) Enable emission of namespace annotations
       emitNamespaceAnnotations: ~
       # -- (bool) Enable emission of KSM v1 metrics
-      emitKsmV1Metrics: ~
+      # Keep false: kube-state-metrics is already scraped on PCAI, and OpenCost re-emitting
+      # these names duplicates kube_* series in Prometheus (see porting.md §7).
+      emitKsmV1Metrics: false
       # -- (bool) Enable only emission of KSM v1 metrics that do not exist in KSM 2 by default
       emitKsmV1MetricsOnly: ~
 
@@ -597,7 +599,13 @@ opencost:
       # -- RelabelConfigs to apply to samples before scraping. Prometheus Operator automatically adds relabelings for a few standard Kubernetes fields
       relabelings: []
       # -- MetricRelabelConfigs to apply to samples before ingestion
-      metricRelabelings: []
+      # Drops the 11 kube_* families that duplicate kube-state-metrics. Prometheus anchors the
+      # regex, so these are exact names — do not shorten to "kube_.*": the six opencost-only
+      # families are not duplicates. See porting.md §7.
+      metricRelabelings:
+        - action: drop
+          sourceLabels: [__name__]
+          regex: "kube_job_status_failed|kube_node_status_allocatable|kube_node_status_capacity|kube_persistentvolume_capacity_bytes|kube_persistentvolumeclaim_info|kube_persistentvolumeclaim_resource_requests_storage_bytes|kube_pod_container_resource_requests|kube_pod_container_status_running|kube_pod_container_status_terminated_reason|kube_pod_labels|kube_pod_owner"
       # -- extra Endpoints to add to the ServiceMonitor.  Useful for scraping sidecars
       extraEndpoints: []
         # - port: oauth-metrics
@@ -735,13 +743,13 @@ opencost:
       # -- Number of failures for probe to be considered failed
       failureThreshold: 3
     # -- The security options the container should be run with
-    securityContext: {}
-      # capabilities:
-      #   drop:
-      #   - ALL
-      # readOnlyRootFilesystem: true
-      # runAsNonRoot: true
-      # runAsUser: 1000
+    # Pinned to the image's own user (Dockerfile: USER 1001, /var/www is 1001:1000).
+    # Project/tenant namespaces inject a pod-level runAsUser (e.g. 70002), which makes
+    # the UI entrypoint's sed fail with "Permission denied" on /var/www; a
+    # container-level value overrides the pod-level one.
+    securityContext:
+      runAsUser: 1001
+      runAsGroup: 1000
 
     # -- A list of environment variables to be added to the pod
     extraEnv: []

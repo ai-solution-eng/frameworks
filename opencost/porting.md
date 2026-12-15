@@ -11,7 +11,7 @@ import that does not come up.
 | Upstream repo | https://github.com/opencost/opencost-helm-chart |
 | Chart artifact used | `https://github.com/opencost/opencost-helm-chart/releases/download/opencost-2.5.35/opencost-2.5.35.tgz` |
 | Upstream chart / app version | `2.5.35` / `1.121.5` |
-| Ported chart / app version | `2.5.35` / `1.121.5` (upstream version retained, see §5.1) |
+| Ported chart / app version | `2.5.35-pcai.1` / `1.121.5` (see §5.1) |
 | Integration method | Manual (VirtualService + AuthorizationPolicy + `hpe-ezua` labels) |
 | Target cluster | PCAI, domain `pcai-se-ai-application.hst.rdlabs.hpecorp.net` |
 
@@ -86,6 +86,8 @@ AuthorizationPolicy and applies the `hpe-ezua` labels itself.
 | 9 | `values.yaml` | `customPricing.enabled: true` + on-prem rate card | Yes (on-prem) |
 | 10 | `values.yaml` | `exporter.defaultClusterId: pcai-se` | Functional |
 | 11 | `values.yaml` | `metrics.serviceMonitor.enabled: true` | Optional (see §7) |
+| 12 | `values.yaml` | `kubeStateMetrics.emitKsmV1Metrics: false` + `serviceMonitor.metricRelabelings` | Yes — avoids duplicate `kube_*` metrics |
+| 13 | `values.yaml` | `ui.securityContext` pinned to `runAsUser: 1001 / runAsGroup: 1000` | Yes — namespaces that inject a pod-level UID |
 
 Unchanged: the whole of `templates/` except `deployment.yaml`; `templates/ingress.yaml` is
 **kept** because it is already gated behind `opencost.ui.ingress.enabled` (false), unlike
@@ -97,11 +99,11 @@ charts that ship an always-on Ingress. Nothing to delete.
 
 ### 5.1 `Chart.yaml`
 
-Only `description` changed. The upstream `version: 2.5.35` is **retained** so the folder
-name, chart version and upstream artifact all agree.
+`description` set for the PCAI framework tile; `version` is `2.5.35-pcai.1` (upstream 2.5.35
+plus the re-import suffix). The chart folder keeps the upstream name `opencost-2.5.35/`.
 
 > **ChartMuseum will not overwrite an existing version.** Every re-import after a change needs
-> a version bump — e.g. `2.5.35-aie.1`, or move to `2.5.36` on the next upstream release.
+> a version bump — e.g. `2.5.35-pcai.2`, or move to `2.5.36` on the next upstream release.
 
 ### 5.2 New `templates/_hpe-ezua.tpl`
 
@@ -351,10 +353,9 @@ answer. If the `opencost` job never appears in Prometheus' target list, ask the 
 to add `release: kubeprom` (or whatever label their selector requires) to
 `opencost.metrics.serviceMonitor.additionalLabels`.
 
-> Do **not** also enable `opencost.metrics.kubeStateMetrics.emitKsmV1Metrics` on this cluster.
-> kube-state-metrics is already scraped, so re-emitting the v1 metric names creates duplicates.
-> The values leave both `emitKsmV1Metrics` and `emitKsmV1MetricsOnly` unset (null), which the
-> chart resolves to "off".
+> `kubeStateMetrics.emitKsmV1Metrics` is pinned `false` and `serviceMonitor.metricRelabelings`
+> drops the 11 `kube_*` families that kube-state-metrics already provides. Do not re-enable
+> emission — duplicate `kube_*` series break alert rules that join on `kube_pod_labels`.
 
 ---
 
@@ -364,7 +365,7 @@ to add `release: kubeprom` (or whatever label their selector requires) to
 opencost/
 |-- logo.png                       # tile icon for the import screen
 |-- porting.md                     # this file (outside the chart)
-|-- opencost-2.5.35.tar.gz         # packaged chart, ready to import
+|-- opencost-2.5.35-pcai.1.tgz     # packaged chart, ready to import
 `-- opencost-2.5.35/
     `-- opencost/                  # chart source
         |-- Chart.yaml             # modified
@@ -416,10 +417,10 @@ From the directory containing `opencost-2.5.35/opencost`:
 ```bash
 cd opencost-2.5.35
 helm package ./opencost
-mv opencost-2.5.35.tgz ../opencost-2.5.35.tar.gz
+mv opencost-2.5.35-pcai.1.tgz ../
 cd ..
-tar -tzf opencost-2.5.35.tar.gz | grep -E 'ezua/|_hpe-ezua.tpl'
-tar -xzOf opencost-2.5.35.tar.gz opencost/values.yaml | grep -A4 '^ezua'
+tar -tzf opencost-2.5.35-pcai.1.tgz | grep -E 'ezua/|_hpe-ezua.tpl'
+tar -xzOf opencost-2.5.35-pcai.1.tgz opencost/values.yaml | grep -A4 '^ezua'
 ```
 
 ---
@@ -428,7 +429,7 @@ tar -xzOf opencost-2.5.35.tar.gz opencost/values.yaml | grep -A4 '^ezua'
 
 1. **Tools & Frameworks** -> **Import Framework**.
 2. Name `opencost`, add a description.
-3. Upload `opencost-2.5.35.tar.gz` and `logo.png`.
+3. Upload `opencost-2.5.35-pcai.1.tgz` and `logo.png`.
 4. Namespace: `opencost`.
 5. Review values. Do **not** enable *Apply Helm Chart Config* (AutoHelm) — the chart already
    carries its own VirtualService and labels.
@@ -465,6 +466,10 @@ endpoint or the rate card is wrong — not the deployment.
 - **The UI logs a 404 on `/model/cloudCost/view/table`.** Cloud Costs are disabled on-prem,
   but the UI calls the endpoint regardless and then falls back to "No cloud cost data
   available". Expected, not a fault.
+- **The UI container is pinned to UID 1001.** Project/tenant namespaces inject a pod-level
+  `runAsUser` (e.g. 70002); the image's `/var/www` is owned by 1001:1000 and the entrypoint
+  writes there, so `opencost.ui.securityContext` sets `runAsUser: 1001 / runAsGroup: 1000`
+  to override it. Do not remove it — without it the UI crash-loops with `Permission denied`.
 - **First page load is slow.** Tens of seconds at the default `queryResolutionSeconds: 300`
   on a 7-day window. Raise it to 600–900 for snappier panels, coarser graphs.
 
@@ -473,7 +478,7 @@ endpoint or the rate card is wrong — not the deployment.
 ## Validation status
 
 **Rendered.** `helm lint` and `helm template` were run against the adapted chart (chart
-`opencost-2.5.35`, appVersion `1.121.5`) with `ezua.virtualService.endpoint` set to the target
+`opencost-2.5.35-pcai.1`, appVersion `1.121.5`) with `ezua.virtualService.endpoint` set to the target
 hostname:
 
 - `helm lint`: 0 charts failed (one INFO: `icon is recommended`).
