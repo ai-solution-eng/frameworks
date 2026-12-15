@@ -164,10 +164,15 @@ manager:
   ##
   pod:
     labels:
-      # PCAI framework labels (see porting.md). Without these the tile is not
-      # recognised as a vendor component by the platform.
-      hpe-ezua/app: clickhouse-operator
-      hpe-ezua/type: vendor
+      # PCAI framework labels (see porting.md). The platform's EzAppConfig
+      # controller reads the application tile's health from pods carrying
+      # hpe-ezua/app=<app name> together with hpe-ezua/type=vendor-service;
+      # if either is missing or wrong the tile stays "Unknown" instead of
+      # "Ready". hpe-ezua/app must be the app name PCAI imported, which is the
+      # chart name shown on the tile (`clickhouse-operator-helm`) — not the
+      # trimmed operator name used by the chart's own labels.
+      hpe-ezua/app: clickhouse-operator-helm
+      hpe-ezua/type: vendor-service
     annotations: {}
 
   ## Extra volumes and volume mounts

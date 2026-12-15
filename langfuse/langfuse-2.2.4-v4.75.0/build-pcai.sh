@@ -23,9 +23,9 @@ CHART_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CHART_DIR/.." && pwd)"
 cd "$CHART_DIR"
 
-# Chart.lock pins postgres/valkey/seaweedfs to HTTP chart repositories and the
-# ClickHouse operator to ghcr.io. 'helm dependency build' resolves against Chart.lock
-# but needs the repositories registered by name, so add them (idempotent) first.
+# Chart.lock pins postgres/valkey/seaweedfs to HTTP chart repositories.
+# 'helm dependency build' resolves against Chart.lock but needs the repositories
+# registered by name, so add them (idempotent) first.
 echo "==> helm repo add (idempotent)"
 helm repo add groundhog2k https://groundhog2k.github.io/helm-charts/ >/dev/null 2>&1 || true
 helm repo add valkey https://valkey-io.github.io/valkey-helm >/dev/null 2>&1 || true
@@ -68,6 +68,48 @@ else
   echo "    nothing to patch (already patched, or chart changed - verify!)"
 fi
 
+# ================================================================
+# Patch 2: keep Istio from injecting a sidecar into the bucket-creation Job.
+# Helm waits for post-install hooks, and a sidecar keeps the hook pod alive
+# after the container exits, so the Job never completes and "helm --wait"
+# blocks until the release times out and rolls back. The sub-chart exposes no
+# pod annotations for this hook, hence the template patch.
+# ================================================================
+echo "==> patching $SW_TGZ (bucket-hook: no Istio sidecar)"
+tar xzf "$SW_TGZ" -C "$WORK"
+H="$WORK/seaweedfs/templates/shared/post-install-bucket-hook.yaml"
+
+if grep -q 'sidecar.istio.io/inject' "$H"; then
+  echo "    nothing to patch (already patched, or chart changed - verify!)"
+else
+  python3 - "$H" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '''spec:
+  template:
+    metadata:
+      name: "{{ .Release.Name }}"
+      labels:'''
+new = '''spec:
+  template:
+    metadata:
+      name: "{{ .Release.Name }}"
+      annotations:
+        # PATCHED for PCAI: without this, Istio sidecar injection keeps the hook pod
+        # alive after the container exits, the Job never reports Complete, and
+        # "helm --wait" blocks until the install times out and rolls back.
+        sidecar.istio.io/inject: "false"
+      labels:'''
+n = s.count(old)
+if n != 1:
+    sys.exit("ERROR: bucket-hook anchor matched %d times (expected 1)" % n)
+open(p, "w").write(s.replace(old, new))
+PY
+  ( cd "$WORK" && tar czf "$CHART_DIR/$SW_TGZ" seaweedfs )
+  echo "    patched"
+fi
+
 echo "==> helm package"
 OUT="$(mktemp -d)"
 helm package . -d "$OUT" >/dev/null
@@ -85,11 +127,21 @@ echo "==> bundled sub-charts:"
 tar tzf "$FINAL" | grep '^[^/]*/charts/' | cut -d/ -f3 | sort -u | sed 's/^/    /'
 
 echo
-echo "==> verifying the fromToml call is gone"
-INNER="$(tar tzf "$FINAL" | grep "charts/$SW_TGZ" | head -1)"
-tar xzOf "$FINAL" "$INNER" > "$WORK/check.tgz"
-if tar xzOf "$WORK/check.tgz" seaweedfs/templates/shared/security-configmap.yaml | grep -q ':= fromToml'; then
+echo "==> verifying the bundled SeaweedFS patches are present"
+CFG="$(tar tzf "$FINAL" | grep -m1 "/charts/seaweedfs/templates/shared/security-configmap.yaml$" || true)"
+HOOK="$(tar tzf "$FINAL" | grep -m1 "/charts/seaweedfs/templates/shared/post-install-bucket-hook.yaml$" || true)"
+if [ -z "$CFG" ] || [ -z "$HOOK" ]; then
+  echo "    FAILED - could not find bundled SeaweedFS templates in $FINAL" >&2
+  exit 1
+fi
+if tar xzOf "$FINAL" "$CFG" | grep -q ':= fromToml'; then
   echo "    FAILED - unpatched fromToml still present" >&2
   exit 1
 fi
 echo "    OK - no fromToml call"
+if tar xzOf "$FINAL" "$HOOK" | grep -q 'sidecar.istio.io/inject: "false"'; then
+  echo "    OK - bucket hook opts out of Istio injection"
+else
+  echo "    FAILED - bucket hook is not opted out of Istio sidecar injection" >&2
+  exit 1
+fi

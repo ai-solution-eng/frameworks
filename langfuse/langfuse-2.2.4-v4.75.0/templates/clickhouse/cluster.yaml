@@ -52,6 +52,18 @@ spec:
     priorityClassName: {{ . | quote }}
     {{- end }}
   {{- end }}
+  {{- with .Values.clickhouse.versionProbe.annotations }}
+  {{- /* The probe runs as a Job. In a namespace with Istio injection the sidecar keeps
+         the pod alive after the container exits, so the Job never completes and the
+         operator blocks forever ("Cannot probe replicas", no ClickHouse created).
+         Default excludes that pod from the mesh; inert where Istio is absent. */}}
+  versionProbeTemplate:
+    spec:
+      template:
+        metadata:
+          annotations:
+            {{- toYaml . | nindent 12 }}
+  {{- end }}
   settings:
     defaultUserPassword:
       secret:
