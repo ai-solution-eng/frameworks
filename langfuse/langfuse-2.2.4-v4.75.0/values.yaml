@@ -9,11 +9,37 @@ fullnameOverride: ""
 # Platform related options (HPE Private Cloud AI / AI Essentials)
 # PCAI substitutes ${...} placeholders from EzAppConfig.Spec.Values at import time.
 ezua:
+  # -- Platform domain. PCAI substitutes it at import time; plain helm must set it.
+  domainName: "${DOMAIN_NAME}"
   virtualService:
-    # -- Hostname the UI is served on. Set to your own domain when not running on PCAI.
+    # -- Hostname the UI is served on. ${RELEASE_NAME} keeps the URL in sync with
+    # whatever the app is named at import; use a literal name if you prefer that.
     endpoint: "${RELEASE_NAME}.${DOMAIN_NAME}"
     # -- Istio gateway that fronts the VirtualService.
     istioGateway: "istio-system/ezaf-gateway"
+  authorizationPolicy:
+    # -- Put the platform SSO gate (oauth2-proxy) in front of the UI, as the other
+    # PCAI frameworks do. The gateway authenticates every request; Langfuse keeps its
+    # own login behind it for direct/in-cluster access.
+    enabled: true
+    # -- Namespace of the oauth2-proxy provider (the policy object lives there too).
+    namespace: "istio-system"
+    # -- Provider name registered in the gateway extension config.
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: ingressgateway
+  # -- hpe-ezua/* labels the platform uses to recognise vendor components.
+  vendorLabels:
+    # -- Create the vendor-label Kyverno policy at all.
+    enabled: true
+    # -- Also label Pods (Deployments and Services are always labelled).
+    # WARNING: on a cluster where Kyverno policy
+    # assign-custom-scheduler-for-ezua-user-vendor-pods still applies to UPDATE, a pod
+    # carrying hpe-ezua/type=vendor-service has spec.schedulerName rewritten. That field
+    # is immutable, so every pod update is rejected and Job-based operators hang.
+    # Set false on such a cluster until the platform policy is scoped to
+    # operations: [CREATE]. See langfuse/porting.md.
+    includePods: true
   # -- Clone the platform ingress certificate into the release namespace (BYOA Appendix D).
   selfSignedCert: false
 
@@ -72,7 +98,7 @@ langfuse:
     # -- Disable public sign up
     signUpDisabled: false
     # -- Enable experimental features
-    experimentalFeaturesEnabled: false
+    experimentalFeaturesEnabled: true
 
   # -- Node.js environment to use for all langfuse deployments
   nodeEnv: production
@@ -130,6 +156,15 @@ langfuse:
   priorityClassName: ""
   # -- DNS configuration for all langfuse deployments
   dnsConfig: {}
+  # -- Wait for Postgres (and the bundled ClickHouse) before web starts, using init
+  # containers. Default false: in a namespace with Istio sidecar injection, init
+  # containers run before istio-init, so DNS capture is not active and they cannot
+  # resolve Service names ("pg_isready: no attempt" / connection refused) — the pod
+  # never leaves Init. What actually protects the first ClickHouse migration from being
+  # interrupted is the 300s liveness grace below; enable this only on clusters without
+  # a sidecar-injecting namespace.
+  waitForDependencies:
+    enabled: false
   pod:
     # -- Annotations for all langfuse pods
     annotations: {}
@@ -156,8 +191,31 @@ langfuse:
     # -- The pull secrets to use for all langfuse deployments. Can be overridden by the individual deployments.
     pullSecrets: []
 
-  # -- List of additional environment variables to be added to all langfuse deployments. See [documentation](https://langfuse.com/docs/deployment/self-host#configuring-environment-variables) for details.
-  additionalEnv: []
+  # -- Additional environment variables added to both web and worker deployments.
+  additionalEnv:
+    # -- SSRF allowlist for LLM connections. Langfuse refuses any base URL that resolves
+    #    to a private range, which is every in-cluster service. Covers 10/8 (PCAI model
+    #    endpoints), 172.16/12 and 192.168/16.
+    - name: LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS
+      value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    # -- First-boot admin, organisation and project defaults. Langfuse reads these only
+    #    while the database is empty; changing them later does not reset existing users.
+    #    They are intentional committed defaults for PCAI demo/POC installs. Override
+    #    them at import time, or change the password in the UI after first login.
+    - name: LANGFUSE_INIT_USER_EMAIL
+      value: "admin@example.com"
+    - name: LANGFUSE_INIT_USER_PASSWORD
+      value: "Password"
+    - name: LANGFUSE_INIT_USER_NAME
+      value: "Admin"
+    - name: LANGFUSE_INIT_ORG_ID
+      value: "my-org"
+    - name: LANGFUSE_INIT_ORG_NAME
+      value: "My Org"
+    - name: LANGFUSE_INIT_PROJECT_ID
+      value: "my-project"
+    - name: LANGFUSE_INIT_PROJECT_NAME
+      value: "My Project"
   # -- Secrets or ConfigMap of additional environment variables to be added to all langfuse deployments. See [documentation](https://langfuse.com/docs/deployment/self-host#configuring-environment-variables) for details.
   additionalEnvFrom: []
   # -- Allows additional containers to be added to all langfuse deployments
@@ -340,13 +398,17 @@ langfuse:
       # -- Path to check for liveness.
       path: "/api/public/health"
       # -- Initial delay seconds for livenessProbe.
-      initialDelaySeconds: 20
+      # PCAI default: 300s. The container runs Prisma + ClickHouse migrations before the
+      # HTTP server answers; with the upstream 20s the kubelet kills it mid-migration and
+      # the ClickHouse migrator leaves the database dirty ("Dirty database version N"),
+      # which no restart can fix.
+      initialDelaySeconds: 300
       # -- Period seconds for livenessProbe.
       periodSeconds: 10
       # -- Timeout seconds for livenessProbe.
       timeoutSeconds: 5
       # -- Failure threshold for livenessProbe.
-      failureThreshold: 3
+      failureThreshold: 6
       # -- Success threshold for livenessProbe.
       successThreshold: 1
 
@@ -814,6 +876,27 @@ postgresql:
     runAsUser: 999
     runAsGroup: 999
 
+  # -- Init containers run before Postgres starts.
+  # On an NFS-backed StorageClass (e.g. nfs-csi, which cannot apply fsGroup) the volume
+  # arrives owned by the platform's tenant uid, not by 999, and Postgres dies with
+  # "mkdir: cannot create directory '/var/lib/postgresql/data/pg': Permission denied".
+  # This chowns the data directory to the Postgres user first. Harmless where the volume
+  # is already correctly owned (gl4f-filesystem, default StorageClass, external Postgres).
+  extraInitContainers:
+    - name: fix-data-dir-ownership
+      image: postgres:18
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+      command:
+        - sh
+        - -c
+        - chown -R 999:999 /var/lib/postgresql/data
+      volumeMounts:
+        - name: postgres-data
+          mountPath: /var/lib/postgresql/data
+
   # -- Liveness / readiness probe customisations (see groundhog2k/postgres docs).
   livenessProbe: {}
   readinessProbe: {}
@@ -952,47 +1035,11 @@ redis:
     # -- Enable the bundled Valkey Prometheus exporter sidecar.
     enabled: false
 
-# ClickHouse operator (bundled sub-chart)
-# The Langfuse chart does not run ClickHouse itself: it creates ClickHouseCluster and
-# KeeperCluster custom resources, and this operator turns them into pods, services and
-# PVCs. Bundling it gives one tgz and a correct install order - operator and CRs land in
-# the same release, so there is no separate "import the clickhouse app first" step and no
-# silent stall when that second app was never reconciled.
-# Set enabled: false (and install the operator once per cluster) when running more than
-# one Langfuse release in the same cluster: two operators would reconcile the same CRs.
-clickhouseOperator:
-  # -- Deploy the ClickHouse operator as part of this release.
-  # Default false: PCAI's EzApp installer job runs helm with a hardcoded 128Mi memory
-  # limit, and the operator's two CRDs are ~1MB of rendered YAML, so helm is OOMKilled
-  # (exit 137) before it applies anything. Install clickhouse-operator-0.0.8 as its own
-  # framework first, then import this chart.
-  # Set true only on a platform whose installer gives the helm job >= 512Mi.
-  enabled: false
-  manager:
-    pod:
-      # -- Mark the operator as a platform component (PCAI vendor labels).
-      labels:
-        hpe-ezua/app: clickhouse-operator
-        hpe-ezua/type: vendor
-    # The upstream chart defaults to a 128Mi limit, which is OOMKilled (exit 137) on
-    # clusters with a few hundred namespaces: the controller CrashLoops and no ClickHouse
-    # is ever created. See clickhouse-operator-0.0.8/porting.md.
-    resources:
-      requests:
-        cpu: 50m
-        memory: 128Mi
-      limits:
-        cpu: 500m
-        memory: 512Mi
-  # Air-gapped / mirrored clusters: prefix every operator image with the local registry,
-  # e.g. global.imageRegistry: "mirror.example.com".
-  # global:
-  #   imageRegistry: ""
-
 # ClickHouse Configuration
-# Deploys ClickHouse via the upstream ClickHouse/clickhouse-operator (apiVersion
-# `clickhouse.com/v1alpha1`). The operator is alpha-quality at the time of writing — review
-# release notes before upgrading and pin the operator chart version explicitly.
+# The Langfuse chart creates ClickHouseCluster and KeeperCluster custom resources; the
+# ClickHouse operator turns them into pods, Services and PVCs. Install the separate
+# clickhouse-operator-0.0.10 framework first (once per cluster); see README.md and
+# porting.md. This chart does not bundle the operator.
 clickhouse:
   # -- Deploy ClickHouse (ClickHouseCluster + KeeperCluster CRs) via the operator. Disable to use an external or self-managed ClickHouse.
   deploy: true
@@ -1009,6 +1056,17 @@ clickhouse:
   database: default
   # -- Require ClickHouse operator CRDs when deploy is true. Disable for offline helm template/GitOps diffs (or pass `--api-versions clickhouse.com/v1alpha1/ClickHouseCluster`).
   crdCheck: true
+
+  # Version-probe Job overrides (rendered into spec.versionProbeTemplate on the CR).
+  versionProbe:
+    # -- Annotations for the version-probe Job pod.
+    # The probe container exits immediately, but in a namespace with Istio sidecar
+    # injection the proxy keeps the pod alive, the Job never reaches Completed and the
+    # operator blocks forever: no ClickHouse server is created and langfuse-web dies on
+    # "lookup <release>-clickhouse-headless: no such host". Excluding the probe pod from
+    # the mesh is inert on clusters without Istio.
+    annotations:
+      sidecar.istio.io/inject: "false"
 
   # Authentication configuration (Langfuse-facing — these values are read by the chart's helpers
   # to build CLICKHOUSE_USER / CLICKHOUSE_PASSWORD for the langfuse pods).
