@@ -33,13 +33,7 @@ ezua:
     # -- Create the vendor-label Kyverno policy at all.
     enabled: true
     # -- Also label Pods (Deployments and Services are always labelled).
-    # WARNING: on a cluster where Kyverno policy
-    # assign-custom-scheduler-for-ezua-user-vendor-pods still applies to UPDATE, a pod
-    # carrying hpe-ezua/type=vendor-service has spec.schedulerName rewritten. That field
-    # is immutable, so every pod update is rejected and Job-based operators hang.
-    # Set false on such a cluster until the platform policy is scoped to
-    # operations: [CREATE]. See langfuse/porting.md.
-    includePods: true
+    includePods: false
   # -- Clone the platform ingress certificate into the release namespace (BYOA Appendix D).
   selfSignedCert: false
 
@@ -198,24 +192,6 @@ langfuse:
     #    endpoints), 172.16/12 and 192.168/16.
     - name: LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS
       value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
-    # -- First-boot admin, organisation and project defaults. Langfuse reads these only
-    #    while the database is empty; changing them later does not reset existing users.
-    #    They are intentional committed defaults for PCAI demo/POC installs. Override
-    #    them at import time, or change the password in the UI after first login.
-    - name: LANGFUSE_INIT_USER_EMAIL
-      value: "admin@example.com"
-    - name: LANGFUSE_INIT_USER_PASSWORD
-      value: "Password"
-    - name: LANGFUSE_INIT_USER_NAME
-      value: "Admin"
-    - name: LANGFUSE_INIT_ORG_ID
-      value: "my-org"
-    - name: LANGFUSE_INIT_ORG_NAME
-      value: "My Org"
-    - name: LANGFUSE_INIT_PROJECT_ID
-      value: "my-project"
-    - name: LANGFUSE_INIT_PROJECT_NAME
-      value: "My Project"
   # -- Secrets or ConfigMap of additional environment variables to be added to all langfuse deployments. See [documentation](https://langfuse.com/docs/deployment/self-host#configuring-environment-variables) for details.
   additionalEnvFrom: []
   # -- Allows additional containers to be added to all langfuse deployments

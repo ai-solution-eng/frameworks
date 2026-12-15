@@ -6,7 +6,7 @@
 |---|---|
 | Langfuse chart | `2.2.4-pcai.10` (upstream chart 2.2.4) |
 | Langfuse app | 4.75.0 |
-| Package | [`langfuse-2.2.4-pcai.10-v4.75.0.tgz`](langfuse-2.2.4-pcai.10-v4.75.0.tgz), built by [`build-pcai.sh`](langfuse-2.2.4-v4.75.0/build-pcai.sh) |
+| Package | [`langfuse-2.2.4-pcai.11-v4.75.0.tgz`](langfuse-2.2.4-pcai.11-v4.75.0.tgz), built by [`build-pcai.sh`](langfuse-2.2.4-v4.75.0/build-pcai.sh) |
 | Prerequisite | [`clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz`](clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz) imported first as its own framework |
 | Import record | [`README.md`](README.md) |
 
@@ -29,7 +29,7 @@ This porting document lives at the framework root and is **not packaged inside t
 | `ezua.authorizationPolicy.enabled` | `true` | Puts the platform SSO gate in front of the UI |
 | `ezua.authorizationPolicy.namespace` / `providerName` | `istio-system` / `oauth2-proxy` | Provider used by the platform gateway |
 | `ezua.vendorLabels.enabled` | `true` | Creates the Kyverno policy that adds vendor labels |
-| `ezua.vendorLabels.includePods` | `true` | Also labels Pods; see the caveat in 2.4 |
+| `ezua.vendorLabels.includePods` | `false` | Also labels Pods; off by default — see 2.4 |
 | `ezua.selfSignedCert` | `false` | Only needed when pods must trust in-cluster TLS |
 
 ### 2.2 VirtualService and `NEXTAUTH_URL`
@@ -84,25 +84,13 @@ the platform policy is scoped to `operations: [CREATE]`.
 
 ### 2.6 First-boot admin, organisation, and project defaults
 
-`langfuse.additionalEnv` includes these intentional committed defaults:
+No bootstrap credentials are shipped in `langfuse.additionalEnv`; the defaults are the
+RFC1918 allowlist only. A fresh install is claimed by the first **Sign up** in the UI.
 
-| Variable | Value |
-|---|---|
-| `LANGFUSE_INIT_USER_EMAIL` | `admin@example.com` |
-| `LANGFUSE_INIT_USER_PASSWORD` | `Password` |
-| `LANGFUSE_INIT_USER_NAME` | `Admin` |
-| `LANGFUSE_INIT_ORG_ID` | `my-org` |
-| `LANGFUSE_INIT_ORG_NAME` | `My Org` |
-| `LANGFUSE_INIT_PROJECT_ID` | `my-project` |
-| `LANGFUSE_INIT_PROJECT_NAME` | `My Project` |
-
-These variables bootstrap Langfuse only while the database is empty. They are intended
-for demo and initial setup. Override them before first start for a real deployment, or
-change the admin password in the UI immediately after first login. Editing the values
-after the database has been initialised does not reset existing users or projects.
-
-The block is applied to both the web and worker Deployments; Langfuse uses the variables
-during web startup.
+To pre-create the admin, organisation and project, add the `LANGFUSE_INIT_*` variables in
+the Configure box at import time (`langfuse.additionalEnv`). Langfuse reads them only
+while the database is empty; editing them after initialisation does not reset existing
+users or projects. The block lands on both web and worker Deployments.
 
 ### 2.7 ClickHouse operator is a prerequisite, not bundled
 
@@ -160,8 +148,8 @@ sub-chart. Re-run it whenever the SeaweedFS sub-chart version changes.
 Build and inspect the package before pushing:
 
 ```bash
-helm lint langfuse-2.2.4-pcai.10-v4.75.0.tgz
-helm template test langfuse-2.2.4-pcai.10-v4.75.0.tgz \
+helm lint langfuse-2.2.4-pcai.11-v4.75.0.tgz
+helm template test langfuse-2.2.4-pcai.11-v4.75.0.tgz \
   --set clickhouse.crdCheck=false | grep '^kind:' | sort | uniq -c
 ```
 
@@ -173,36 +161,37 @@ Optional component checks:
 
 ```bash
 helm lint clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz
-helm template test langfuse-2.2.4-pcai.10-v4.75.0.tgz \
-  --set clickhouse.crdCheck=false --show-only templates/web/deployment.yaml | grep LANGFUSE_INIT
+helm template test langfuse-2.2.4-pcai.11-v4.75.0.tgz \
+  --set clickhouse.crdCheck=false --show-only templates/web/deployment.yaml | grep -c LANGFUSE_INIT   # expect 0
 ```
 
 Acceptance on a real cluster (all through the UI, no kubectl):
 
 1. Import `clickhouse-operator-helm-0.0.10.tgz` with **Wait** ON → Success, manager pod
    Running, platform tile Ready.
-2. Import `langfuse-2.2.4-pcai.10-v4.75.0.tgz` with the Configure box empty → Success in
+2. Import `langfuse-2.2.4-pcai.11-v4.75.0.tgz` with the Configure box empty → Success in
    5–10 minutes.
 3. The version-probe Job is Completed, and no probe or hook pod contains `istio-proxy`.
 4. The `ClickHouseCluster` reports `All shards are ready`.
 5. Postgres and web pods are Running with 0 restarts and no `Dirty database version`.
-6. The UI is reachable through the platform SSO gate, and the first-boot admin credentials
-   can sign in to Langfuse.
+6. The UI is reachable through the platform SSO gate, and the first **Sign up** creates the admin
+   (or the `LANGFUSE_INIT_*` credentials supplied in the Configure box can sign in).
 
 ## 4. Deploying on PCAI
 
 PCAI UI → **Tools & Frameworks** → **Import Framework** → upload the operator package
 first, then the Langfuse package. Leave the Configure box empty for the defaults. See the
 values table in [`README.md`](README.md) for import-time overrides (endpoint, storage,
-`includePods`, TLS trust, images, bootstrap credentials).
+`includePods`, TLS trust, images, optional bootstrap credentials).
 
 ## 5. Known platform behaviours (not fixable from this chart)
 
 1. The EzApp install job is capped at 128Mi memory, so charts containing CRDs must be
    split into separate imports.
 2. `assign-custom-scheduler-for-ezua-user-vendor-pods` lacks `operations: [CREATE]`, so
-   Pod labels can break Job-based operators on affected clusters; set
-   `ezua.vendorLabels.includePods=false`.
+   Pod labels can break Job-based operators on affected clusters. That is why
+   `ezua.vendorLabels.includePods=false` is the default; set it to `true` only once the
+   policy is scoped to CREATE.
 3. `nfs-csi` does not apply `fsGroup`; PVC ownership must be corrected by an init
    container.
 4. Helm hook Jobs never complete in sidecar-injected namespaces unless pods opt out.

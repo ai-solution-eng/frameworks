@@ -9,7 +9,7 @@ framework.
 | Path | What it is | Status |
 |---|---|---|
 | [`langfuse-2.2.4-v4.75.0/`](langfuse-2.2.4-v4.75.0/) | PCAI chart source for Langfuse Helm chart `2.2.4-pcai.10` (upstream chart 2.2.4, app 4.75.0) | **current** |
-| [`langfuse-2.2.4-pcai.10-v4.75.0.tgz`](langfuse-2.2.4-pcai.10-v4.75.0.tgz) | Built Langfuse chart to upload to PCAI | **current** |
+| [`langfuse-2.2.4-pcai.11-v4.75.0.tgz`](langfuse-2.2.4-pcai.11-v4.75.0.tgz) | Built Langfuse chart to upload to PCAI | **current** |
 | [`clickhouse-operator-0.0.10/`](clickhouse-operator-0.0.10/) | Required ClickHouse operator framework; import before Langfuse | **prerequisite** |
 | [`clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz`](clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz) | Built ClickHouse operator chart to upload to PCAI | **prerequisite** |
 | [`porting.md`](porting.md) | Porting decisions, platform caveats, verification steps, and maintenance rules | reference |
@@ -23,7 +23,7 @@ resources, so the ClickHouse operator CRDs must already exist.
 | # | Upload | Namespace | In the wizard |
 |---|---|---|---|
 | 1 | [`clickhouse-operator-helm-0.0.10.tgz`](clickhouse-operator-0.0.10/clickhouse-operator-helm-0.0.10.tgz) | `clickhouse` | Edit Chart: turn **Wait** ON; leave the framework/release name at its default |
-| 2 | [`langfuse-2.2.4-pcai.10-v4.75.0.tgz`](langfuse-2.2.4-pcai.10-v4.75.0.tgz) | `langfuse` | Leave the Configure box empty unless you need to override a value below |
+| 2 | [`langfuse-2.2.4-pcai.11-v4.75.0.tgz`](langfuse-2.2.4-pcai.11-v4.75.0.tgz) | `langfuse` | Leave the Configure box empty unless you need to override a value below |
 
 Wait for import 1 to reach Success before starting import 2. That means the operator
 Deployment is Ready. Import 2 normally reaches Success in 5–10 minutes: the install job
@@ -37,22 +37,10 @@ resources.
 
 ### First login
 
-The chart commits first-boot setup defaults in `langfuse.additionalEnv`:
+No bootstrap credentials are shipped. Open `https://<release-name>.<domain>` (for
+example `https://langfuse.aiedemo.com`), pass the platform SSO gate, then use
+**Sign up** — the first account becomes the organisation owner.
 
-| Setting | Default |
-|---|---|
-| Admin email / password / name | `admin@example.com` / `Password` / `Admin` |
-| Organisation id / name | `my-org` / `My Org` |
-| Project id / name | `my-project` / `My Project` |
-
-Langfuse reads these `LANGFUSE_INIT_*` variables only while its database is empty. They
-are intentional defaults for this PCAI package, aimed at demos and initial setup. For a
-real production deployment, override the credentials at import time or change the admin
-password in the UI immediately after first login. Changing the environment variables
-after the database has been initialised does not reset existing users.
-
-Open `https://<release-name>.<domain>` (for example `https://langfuse.aiedemo.com`),
-pass the platform SSO gate, then sign in with the Langfuse admin credentials above.
 
 ### Values you may need to override at import
 
@@ -61,9 +49,9 @@ pass the platform SSO gate, then sign in with the Langfuse admin credentials abo
 | `ezua.virtualService.endpoint` | `${RELEASE_NAME}.${DOMAIN_NAME}` | Placeholders are not substituted, or the public URL differs |
 | `clickhouse.cluster.storage.size` | `50Gi` | The project storage quota is smaller |
 | `s3.allInOne.data.size` | `50Gi` | The project storage quota is smaller |
-| `ezua.vendorLabels.includePods` | `true` | The cluster still applies `assign-custom-scheduler-for-ezua-user-vendor-pods` on Pod UPDATE |
+| `ezua.vendorLabels.includePods` | `false` | You want the vendor labels on Pods too **and** the cluster policy `assign-custom-scheduler-for-ezua-user-vendor-pods` is scoped to `operations: [CREATE]` |
 | `ezua.selfSignedCert` | `false` | Pods report TLS errors trusting the in-cluster ingress certificate |
-| `langfuse.additionalEnv` | RFC1918 LLM allowlist + first-boot admin defaults | You need different bootstrap credentials or model-endpoint ranges |
+| `langfuse.additionalEnv` | RFC1918 LLM allowlist | You need different model-endpoint ranges or bootstrap credentials (`LANGFUSE_INIT_*`) |
 
 
 See [`porting.md`](porting.md) for the detailed chart decisions, platform quirks, and

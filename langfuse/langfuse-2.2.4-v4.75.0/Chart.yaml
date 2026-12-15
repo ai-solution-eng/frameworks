@@ -35,4 +35,4 @@ sources:
 - https://github.com/langfuse/langfuse
 - https://github.com/langfuse/langfuse-k8s
 type: application
-version: 2.2.4-pcai.10
+version: 2.2.4-pcai.11
