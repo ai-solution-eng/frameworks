@@ -1,0 +1,30 @@
+{{- if .Values.ezua.virtualService.enabled }}
+# External endpoint for the OpenCost UI.
+# Routes the platform ingress gateway to the UI container port (9090).
+# The exporter API (9003) is deliberately NOT exposed here - reach it with
+# kubectl port-forward or the kubectl-cost plugin from inside the cluster.
+apiVersion: networking.istio.io/v1alpha3
+kind: VirtualService
+metadata:
+  name: {{ printf "%s-%s-virtual-service" .Release.Name .Chart.Name }}
+  namespace: {{ include "opencost.namespace" . }}
+  labels:
+    {{- include "opencost.labels" . | nindent 4 }}
+    {{- include "hpe-ezua.labels" . | nindent 4 }}
+spec:
+  gateways:
+    - {{ .Values.ezua.virtualService.istioGateway | required ".Values.ezua.virtualService.istioGateway is required !" }}
+  hosts:
+    - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required !" }}
+  http:
+    - match:
+        - uri:
+            prefix: /
+      rewrite:
+        uri: /
+      route:
+        - destination:
+            host: {{ include "opencost.fullname" . }}.{{ include "opencost.namespace" . }}.svc.cluster.local
+            port:
+              number: {{ .Values.opencost.ui.uiPort }}
+{{- end }}
