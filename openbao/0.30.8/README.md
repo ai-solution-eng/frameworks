@@ -1,5 +1,9 @@
 # openbao
 
+> # ⚠️ Warning: This application must not be deployed in a project namespace
+>
+> **If you are unsure which namespace is the project namespace, please consult your platform administrator or team lead before deploying.**
+
 ![Version: 0.30.8](https://img.shields.io/badge/Version-0.30.8-informational?style=flat-square) ![AppVersion: v2.7.3](https://img.shields.io/badge/AppVersion-v2.7.3-informational?style=flat-square)
 
 Official OpenBao Chart
