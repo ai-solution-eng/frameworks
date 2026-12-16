@@ -21,7 +21,8 @@ linux:
       #   cpu: "500m"
       #   memory: "512Mi"
     annotations: {}
-    podLabels: {}
+    podLabels:
+      sidecar.istio.io/inject: "false"
 
   ## Prevent the CSI driver from being scheduled on virtual-kubelet nodes
   affinity:
