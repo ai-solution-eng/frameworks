@@ -1,5 +1,9 @@
 # OpenBao on Kubernetes
 
+> # ⚠️ Warning: This application must not be deployed in a project namespace
+>
+> **If you are unsure which namespace is the project namespace, please consult your platform administrator or team lead before deploying.**
+
 OpenBao (the open-source fork of HashiCorp Vault) stores our application secrets. The deployment offers **three ways** for applications to receive them. They can be used side by side: each one only acts on the resources that ask for it.
 
 | | Agent Injector | CSI (Secrets Store CSI Driver) | External Secrets Operator (ESO) |
