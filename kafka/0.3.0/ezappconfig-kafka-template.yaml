@@ -46,6 +46,6 @@ spec:
     kafkaUi:
       enabled: true
       # On air-gapped clusters, replace with the mirrored image, e.g.
-      # "${AIRGAP_REGISTRY}/provectuslabs/kafka-ui:v0.7.2" — see porting.md
+      # "${AIRGAP_REGISTRY}/kafbat/kafka-ui:v1.5.1" — see porting.md
       # (egress-restricted image pull is a known rollback trap).
-      image: provectuslabs/kafka-ui:v0.7.2
+      image: docker.io/kafbat/kafka-ui:v1.5.1

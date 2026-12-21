@@ -246,7 +246,7 @@ need to instead set `global.imageRegistry`.
 | `rbac.extraClusterRoleRules`              | Additional rules to add to the ClusterRole    | []                                                      |
 | `command`                                 | Define command to be executed by grafana container at startup | `nil`                                   |
 | `args`                                    | Define additional args if command is used     | `nil`                                                   |
-| `testFramework.enabled`                   | Whether to create test-related resources      | `true`                                                  |
+| `testFramework.enabled`                   | Whether to create test-related resources      | `false`                                                 |
 | `testFramework.image.registry`            | `test-framework` image registry.            | `docker.io`                                             |
 | `testFramework.image.repository`          | `test-framework` image repository.            | `bats/bats`                                             |
 | `testFramework.image.tag`                 | `test-framework` image tag.                   | `v1.4.1`                                                |

@@ -113,7 +113,11 @@ image:
   #   - myRegistrKeySecretName
 
 testFramework:
-  enabled: true
+  # PCAI: Helm test hook off by default. It runs docker.io/bats/bats:v1.4.1
+  # (1 CRITICAL, base-image brotli, in the 2026-12-10 chart-CVE scan); test
+  # objects are rendered by `helm template` and scanned but never run at
+  # install time. Set true to enable `helm test` for Grafana.
+  enabled: false
   ## The type of Helm hook used to run this test. Defaults to test.
   ## ref: https://helm.sh/docs/topics/charts_hooks/#the-available-hooks
   ##

@@ -55,7 +55,12 @@ user:
 
 kafkaUi:
   enabled: true                  # EzUA-registered visibility tile
-  image: provectuslabs/kafka-ui:v0.7.2   # maintained fork: ghcr.io/kafbat/kafka-ui:<tag>
+  # PCAI: Provectus Labs retired kafka-ui (last image push 2024-04-10; the
+  # chart-CVE scan flags provectuslabs/kafka-ui:v0.7.2 with 5 criticals).
+  # Kafbat is the maintained successor and is env-compatible with this chart
+  # (KAFKA_CLUSTERS_0_*, DYNAMIC_CONFIG_ENABLED, :8080, /actuator/health).
+  # Pinned to the v1.5.1 release tag (2026-11-20); bump deliberately.
+  image: docker.io/kafbat/kafka-ui:v1.5.1
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits:   { cpu: "1", memory: 1Gi }

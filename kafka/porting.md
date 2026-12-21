@@ -111,6 +111,7 @@ namespace** (see README → Install).
 - **SCRAM listener** (chart 0.3.0+) — `listeners.scramInternal: true` adds a SCRAM-SHA-512
   listener on :9094. Required whenever `user.enabled: true`: a SCRAM KafkaUser cannot
   authenticate against the PLAINTEXT listener (0.2.0 shipped this mismatch).
+- **kafka-ui image (chart-CVE remediation, 2026-12)** — swapped `provectuslabs/kafka-ui:v0.7.2` (Provectus retired; 5 CRITICAL findings in the 2026-12-10 chart-CVE scan) for the maintained successor `docker.io/kafbat/kafka-ui:v1.5.1`. The deployment env (`KAFKA_CLUSTERS_0_*`, `DYNAMIC_CONFIG_ENABLED`), port 8080 and `/actuator/health` probes are unchanged; the airgap example in `ezappconfig-kafka-template.yaml` and `examples/rendered-default.yaml` were updated.
 - **kafka-ui hardening** (chart 0.3.0+) — `DYNAMIC_CONFIG_ENABLED` now defaults to `false`
   (runtime config mutation from an unauthenticated UI was a takeover risk) and the Deployment
   gained a livenessProbe.
