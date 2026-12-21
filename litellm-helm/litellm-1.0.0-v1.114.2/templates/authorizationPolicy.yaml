@@ -1,0 +1,25 @@
+{{- if .Values.ezua.authorizationPolicy.enabled }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  # Lives in the shared istio-system namespace; the name includes release and release
+  # namespace so two LiteLLM releases cannot steal each other's policy.
+  name: {{ printf "%s-%s-auth-policy-%s" .Release.Name .Chart.Name .Release.Namespace }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | required ".Values.ezua.authorizationPolicy.namespace is required!" }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName | required ".Values.ezua.authorizationPolicy.providerName is required!" }}
+  rules:
+    # Whole-host gate: no notPaths carve-out. External API clients authenticate through
+    # oauth2-proxy; in-cluster callers use the Service DNS name and bypass the gateway.
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required!" }}
+  selector:
+    {{- with .Values.ezua.authorizationPolicy.matchLabels }}
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}

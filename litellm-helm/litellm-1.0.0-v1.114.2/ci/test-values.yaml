@@ -1,0 +1,39 @@
+# Values for a local smoke test of the PCAI chart: monolith install backed by the
+# throwaway PostgreSQL in ci/postgres.yaml instead of the bundled subchart.
+monolith:
+  enabled: true
+
+db:
+  deployStandalone: false
+
+masterKey:
+  secretName: ""
+  generate: true
+
+saltKey:
+  secretName: ""
+  generate: true
+
+gateway:
+  replicaCount: 1
+  hpa:
+    enabled: false
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  config:
+    create: true
+    proxy_config:
+      general_settings: {}
+
+database:
+  writer:
+    host: litellm-ci-postgres
+    dbname: litellm
+    passwordSecret:
+      name: litellm-ci-postgres
+      usernameKey: username
+      passwordKey: password

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: litellm
+description: Deploys LiteLLM from one image, either componentized (gateway, UI backend, and UI as separate Deployments) or as a single monolith Deployment
+type: application
+version: 1.0.0
+appVersion: "v1.114.2"
+annotations:
+  org.opencontainers.image.source: "https://github.com/BerriAI/litellm"
+dependencies:
+  - name: postgresql
+    version: 18.7.8
+    repository: oci://registry-1.docker.io/bitnamicharts
+    condition: db.deployStandalone
+  - name: redis
+    version: 27.0.12
+    repository: oci://registry-1.docker.io/bitnamicharts
+    condition: redis.enabled

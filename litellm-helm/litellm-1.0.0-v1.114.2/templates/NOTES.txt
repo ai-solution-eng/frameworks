@@ -1,0 +1,39 @@
+{{- if .Values.monolith.enabled }}
+LiteLLM (monolith) installed: release {{ .Release.Name }} in namespace {{ .Release.Namespace }}
+Image: {{ include "litellm.image" . }}
+
+Service: {{ include "litellm.workload.fullname" . }}:{{ .Values.gateway.service.port }} (ClusterIP)
+  In-cluster base URL: http://{{ include "litellm.workload.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.gateway.service.port }}
+  PCAI endpoint:       {{ .Values.ezua.virtualService.endpoint }}
+  Admin UI:            {{ .Values.ezua.virtualService.endpoint }}/ui/
+
+Port-forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "litellm.workload.fullname" . }} {{ .Values.gateway.service.port }}
+{{- else }}
+LiteLLM (componentized) installed: release {{ .Release.Name }} in namespace {{ .Release.Namespace }}
+Image: {{ include "litellm.image" . }}
+
+Components:
+  gateway : {{ include "litellm.gateway.fullname" . }}:{{ .Values.gateway.service.port }}
+  backend : {{ include "litellm.backend.fullname" . }}:{{ .Values.backend.service.port }}
+  ui      : {{ include "litellm.ui.fullname" . }}:{{ .Values.ui.service.port }}
+
+PCAI endpoint: {{ .Values.ezua.virtualService.endpoint }} (Admin UI at /ui/)
+{{- end }}
+
+Credentials and access:
+  - Admin UI login: username `admin`, password = the master key, unless UI_USERNAME /
+    UI_PASSWORD are supplied through gateway.extraEnv or a user was created in the UI.
+  - Master key (generated unless masterKey.secretName is set):
+      kubectl -n {{ .Release.Namespace }} get secret {{ include "litellm.masterKey.secretName" . }} -o jsonpath='{.data.{{ .Values.masterKey.secretKey | default "master-key" }}}' | base64 -d
+  - Salt key (do not rotate; encrypts stored credentials):
+      kubectl -n {{ .Release.Namespace }} get secret {{ include "litellm.saltKey.secretName" . }} -o jsonpath='{.data.{{ .Values.saltKey.secretKey | default "salt-key" }}}' | base64 -d
+{{- if .Values.db.deployStandalone }}
+  - Bundled PostgreSQL credentials (generated):
+      kubectl -n {{ .Release.Namespace }} get secret {{ include "litellm.dbcredentials.secretName" . }} -o jsonpath='{.data.password}' | base64 -d
+{{- end }}
+  - {{ if .Values.ezua.authorizationPolicy.enabled }}SSO gate is ENABLED for {{ .Values.ezua.virtualService.endpoint }} (oauth2-proxy), including /v1 calls.{{ else }}SSO gate is OFF (ezua.authorizationPolicy.enabled=false): /ui is protected only by the LiteLLM login; /v1 calls need a virtual key or the master key.{{ end }}
+
+Migrations:
+  - Job {{ include "litellm.fullname" . }}-migrations is enabled ({{ .Values.migrationJob.hooks.helm.enabled | ternary "helm hook" "no helm hook" }}).
+  - {{ if .Values.db.deployStandalone }}Bundled PostgreSQL: the Job runs post-install/post-upgrade so the database exists first.{{ else }}External PostgreSQL: the Job runs pre-install/pre-upgrade.{{ end }}

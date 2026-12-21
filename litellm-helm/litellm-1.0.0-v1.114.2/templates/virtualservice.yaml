@@ -1,0 +1,102 @@
+apiVersion: networking.istio.io/v1alpha3
+kind: VirtualService
+metadata:
+  name: {{ include "litellm.fullname" . }}-virtual-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "litellm.commonLabels" . | nindent 4 }}
+spec:
+  # EzUA Gateway Configuration
+  gateways:
+    - {{ .Values.ezua.virtualService.istioGateway | required ".Values.ezua.virtualService.istioGateway is required!" }}
+  hosts:
+    - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required!" }}
+  http:
+    # The platform "Open" button lands on /; send it to the Admin UI like the old chart.
+    - match:
+        - uri:
+            exact: /
+      redirect:
+        uri: /ui/
+        redirectCode: 302
+{{- if .Values.monolith.enabled }}
+    # Monolith: one proxy serves the UI, the management API and the data plane.
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: {{ include "litellm.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+            port:
+              number: {{ .Values.gateway.service.port }}
+{{- else }}
+{{- $ns := .Release.Namespace }}
+{{- $uiSvc := printf "%s.%s.svc.cluster.local" (include "litellm.ui.fullname" .) $ns }}
+{{- $gatewaySvc := printf "%s.%s.svc.cluster.local" (include "litellm.gateway.fullname" .) $ns }}
+{{- $backendSvc := printf "%s.%s.svc.cluster.local" (include "litellm.backend.fullname" .) $ns }}
+{{- $uiPaths := include "litellm.ezua.uiPaths" . | fromYamlArray }}
+{{- $gatewayExact := include "litellm.ezua.gatewayExactPaths" . | fromYamlArray }}
+{{- $gatewayGroups := include "litellm.ezua.gatewayPrefixGroups" . | fromYamlArray }}
+{{- $gatewayPrefixes := list }}
+{{- range $gatewayGroups }}
+{{- $gatewayPrefixes = concat $gatewayPrefixes . }}
+{{- end }}
+    # --- UI (Next.js static export) ---
+    - match:
+        {{- range $uiPaths }}
+        - uri:
+            {{- if eq .pathType "Exact" }}
+            exact: {{ .path | quote }}
+            {{- else }}
+            prefix: {{ .path | quote }}
+            {{- end }}
+        {{- end }}
+        # Root-level App Router RSC payloads (*.txt) are served by the UI bundle.
+        - uri:
+            regex: "^/[^/]*\\.txt$"
+      route:
+        - destination:
+            host: {{ $uiSvc }}
+            port:
+              number: {{ .Values.ui.service.port }}
+    # --- Gateway data plane: /test and /debug/memory/summary are exact-only ---
+    - match:
+        {{- range $gatewayExact }}
+        - uri:
+            exact: {{ . | quote }}
+        {{- end }}
+      route:
+        - destination:
+            host: {{ $gatewaySvc }}
+            port:
+              number: {{ .Values.gateway.service.port }}
+    - match:
+        {{- range $gatewayPrefixes }}
+        - uri:
+            prefix: {{ . | quote }}
+        {{- end }}
+      route:
+        - destination:
+            host: {{ $gatewaySvc }}
+            port:
+              number: {{ .Values.gateway.service.port }}
+{{- if and .Values.lens.enabled .Values.lens.service.name }}
+    - match:
+        - uri:
+            prefix: /lens-ingest
+      route:
+        - destination:
+            host: {{ .Values.lens.service.name }}.{{ $ns }}.svc.cluster.local
+            port:
+              number: {{ .Values.lens.service.port }}
+{{- end }}
+    # --- Catch-all: management API (/key/*, /user/*, /team/*, ...) ---
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: {{ $backendSvc }}
+            port:
+              number: {{ .Values.backend.service.port }}
+{{- end }}

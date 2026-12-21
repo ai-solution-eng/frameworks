@@ -1,0 +1,7 @@
+db:
+  deployStandalone: false
+
+database:
+  writer:
+    host: postgres.example.com
+    dbname: litellm
