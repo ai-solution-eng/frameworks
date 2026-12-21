@@ -46,6 +46,18 @@ Added file.
   used by API-key clients; an oauth2-proxy gate would break those clients.
   Flowise's own auth + API keys are the gate. See `5.1.1/README.md`.
 
+## Helm test hook (chart-CVE remediation, 2026-12)
+
+- Replaced the Helm test-hook image `ghcr.io/cowboysysop/pytest:1.0.41` (230
+  critical findings in the 2026-12-10 Chart CVE scan) with the pinned
+  `docker.io/library/busybox:1.37`.
+- `templates/tests/configmap.yaml` now ships `test.sh` (POSIX `sh` + BusyBox
+  `wget -q -S -T 10 -O /dev/null`) instead of `test_all.py`; it GETs
+  `http://<fullname>:<service.ports.http>/` and requires the final HTTP
+  response to be 200. `templates/tests/pod.yaml` runs `sh /tests/test.sh`.
+- Rebuilt `flowise-5.1.1.tgz` with `helm package`; `Chart.yaml` version is
+  unchanged.
+
 # HPE notes
 
 Chart has been downloaded from [here](https://artifacthub.io/packages/helm/cowboysysop/flowise) 

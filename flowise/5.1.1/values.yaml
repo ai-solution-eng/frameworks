@@ -726,16 +726,18 @@ wait:
 
 ## @section Tests parameters
 
+## The Helm test hook (templates/tests) runs `sh /tests/test.sh`, which uses
+## `wget` to GET the service root and exits non-zero unless it returns HTTP 200.
 tests:
   image:
     ## @param tests.image.registry Image registry
-    registry: ghcr.io
+    registry: docker.io
 
     ## @param tests.image.repository Image repository
-    repository: cowboysysop/pytest
+    repository: library/busybox
 
     ## @param tests.image.tag Image tag
-    tag: 1.0.41
+    tag: 1.37
 
     ## @param tests.image.digest Image digest
     digest: ""

@@ -107,6 +107,18 @@ Added file. Configures an Istio VirtualService to expose Mongo Express through t
 
 Added file. Configures an Istio AuthorizationPolicy in the `istio-system` namespace to enable SSO via `oauth2-proxy` for the Mongo Express endpoint. The selector is `istio: ingressgateway` (matches the gateway workloads).
 
+## Helm test hook (chart-CVE remediation, 2026-12)
+
+- Replaced the Helm test-hook image `ghcr.io/cowboysysop/pytest:1.2.0` (212
+  critical findings in the 2026-12-10 Chart CVE scan) with the pinned
+  `docker.io/library/busybox:1.37`.
+- `templates/tests/configmap.yaml` now ships `test.sh` (POSIX `sh` + BusyBox
+  `wget -q -S -T 10 -O /dev/null`) instead of `test_all.py`; it GETs
+  `http://<fullname>:<service.ports.http><siteBaseUrl>` and requires the final
+  HTTP response to be 200. `templates/tests/pod.yaml` runs `sh /tests/test.sh`.
+- Rebuilt `mongo-express-7.0.0.tgz` with `helm package`; `Chart.yaml` version is
+  unchanged.
+
 ## Key Decisions
 
 - **Why not use `existingSecret` pointing to MongoDB's Secret?** The Mongo Express chart uses `existingSecret` for all secret values (admin password, cookie secret, session secret). The MongoDB Secret only contains `mongodb-root-password`, so referencing it causes `CreateContainerConfigError` for the missing `site-cookie-secret` and `site-session-secret` keys. Instead, use a dedicated `mongo-express-credentials` Secret (default) or literal mode where the chart generates its own Secret with all required keys.

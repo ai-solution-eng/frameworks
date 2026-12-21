@@ -19,11 +19,13 @@ spec:
     - name: tests
       image: {{ include "common.images.image" ( dict "imageRoot" .Values.tests.image "global" .Values.global ) }}
       imagePullPolicy: {{ .Values.tests.image.pullPolicy }}
+      command:
+        - sh
+        - /tests/test.sh
       volumeMounts:
         - name: tests
           mountPath: /tests
           readOnly: true
-      workingDir: /tests
   restartPolicy: Never
   volumes:
     - name: tests

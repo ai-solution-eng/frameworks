@@ -14,13 +14,42 @@ metadata:
     {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
     {{- end }}
 data:
-  test_all.py: |
-    import requests
+  test.sh: |
+    #!/bin/sh
+    set -eu
 
+    url="http://{{ include "mongo-express.fullname" . }}:{{ .Values.service.ports.http }}{{ .Values.siteBaseUrl }}"
 
-    def test_service_connection():
-        url = "http://{{ include "mongo-express.fullname" . }}:{{ .Values.service.ports.http }}{{ .Values.siteBaseUrl }}"
+    # BusyBox wget exits non-zero on HTTP 4xx/5xx, connection errors and
+    # timeouts, and follows redirects. -S prints the response status lines
+    # to stderr; require the final response to be exactly HTTP 200.
+    if ! response=$(wget -q -S -T 10 -O /dev/null "$url" 2>&1); then
+      echo "FAIL: GET $url failed:" >&2
+      echo "$response" >&2
+      exit 1
+    fi
 
-        response = requests.get(url)
+    status_line=""
+    while IFS= read -r line; do
+      case "$line" in
+        "HTTP/"* | *" HTTP/"*) status_line="$line" ;;
+      esac
+    done <<EOF
+    $response
+    EOF
 
-        assert response.status_code == 200
+    code=""
+    case "$status_line" in
+      "HTTP/"* | *" HTTP/"*)
+        code=${status_line#*HTTP/}
+        code=${code#* }
+        code=${code%% *}
+        ;;
+    esac
+
+    if [ "$code" != "200" ]; then
+      echo "FAIL: GET $url returned HTTP ${code:-unknown}, expected 200" >&2
+      echo "$response" >&2
+      exit 1
+    fi
+    echo "OK: GET $url returned HTTP 200"

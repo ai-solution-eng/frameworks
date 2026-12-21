@@ -418,11 +418,18 @@ The command deletes the release named `my-release` and frees all the kubernetes 
 
 | Name                     | Description       | Default              |
 | ------------------------ | ----------------- | -------------------- |
-| `tests.image.registry`   | Image registry    | `ghcr.io`            |
-| `tests.image.repository` | Image repository  | `cowboysysop/pytest` |
-| `tests.image.tag`        | Image tag         | `1.0.41`             |
+| `tests.image.registry`   | Image registry    | `docker.io`          |
+| `tests.image.repository` | Image repository  | `library/busybox`    |
+| `tests.image.tag`        | Image tag         | `1.37`               |
 | `tests.image.digest`     | Image digest      | `""`                 |
 | `tests.image.pullPolicy` | Image pull policy | `IfNotPresent`       |
+
+The `helm test` hook (`templates/tests/`) runs `sh /tests/test.sh` in the
+`tests.image` container. The script uses `wget` to GET
+`http://<fullname>:<service.ports.http>/` and exits non-zero unless the final
+response is HTTP 200. The default `docker.io/library/busybox:1.37` image
+provides both `sh` and `wget`; override `tests.image.*` only with an image that
+provides them.
 
 ## Setting parameters
 
