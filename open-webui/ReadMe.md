@@ -269,6 +269,9 @@ What the script does:
 - uses TLS verification by default. On a self-signed cluster pass
   `KEYCLOAK_CA_CERT=/path/to/ca.crt` (or set `KEYCLOAK_INSECURE=1` to opt into
   `-k` for one run);
+- accepts `--show` (print the `ua` client's current `redirectUris`, the expected
+  callback and whether it is present, then exit without changing anything), which is the
+  first thing to run when Keycloak answers *Invalid parameter: redirect_uri*;
 - accepts `--kubeconfig <path>` and `--proxy <url>` (or respects exported
   `KUBECONFIG` / `https_proxy` / `HTTPS_PROXY` / `ALL_PROXY`) and preflights
   cluster reachability before changing anything. A shell helper that passes

@@ -13,6 +13,9 @@
 #                       [--kubeconfig <path>] [--proxy <url>] [--help]
 #
 # Options / environment:
+#   --show              print the ua client's current redirect URIs and exit
+#                       (read-only; makes no changes) - use to diagnose
+#                       'Invalid parameter: redirect_uri'.
 #   --create-secret     create or update the Kubernetes Secret
 #                       "<ns>/open-webui-oidc" (key: client-secret) with the
 #                       client secret, so the values never contain the secret.
@@ -58,6 +61,7 @@ SECRET_NAME="open-webui-oidc"
 SECRET_KEY="client-secret"
 NAMESPACE="${OPENWEBUI_NAMESPACE:-open-webui}"
 CREATE_SECRET=0
+SHOW_ONLY=0
 KUBECONFIG_OPT="${OPENWEBUI_KUBECONFIG:-}"
 PROXY_URL="${OPENWEBUI_PROXY:-}"
 
@@ -68,6 +72,7 @@ usage() {
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --create-secret) CREATE_SECRET=1; shift ;;
+    --show) SHOW_ONLY=1; shift ;;
     --namespace)
       [ "$#" -ge 2 ] || { echo "error: --namespace needs a value" >&2; exit 2; }
       NAMESPACE="$2"; shift 2 ;;
@@ -172,20 +177,42 @@ ADMIN_TOKEN=$(printf '%s' "$FORM" | curl $CURL_TLS -fsS -X POST "$KEYCLOAK_URL/r
 [ -n "$ADMIN_TOKEN" ] || { echo "error: could not obtain Keycloak admin token" >&2; exit 1; }
 printf 'header = "Authorization: Bearer %s"\n' "$ADMIN_TOKEN" > "$AUTH_CFG"
 
-# Get the internal client id for the ua client
-CLIENT_ID=$(curl $CURL_TLS -fsS -K "$AUTH_CFG" \
-                 "$KEYCLOAK_URL/admin/realms/$REALM/clients?clientId=$CLIENT" | jq -r '.[0].id // empty')
-[ -n "$CLIENT_ID" ] || { echo "error: Keycloak client '$CLIENT' not found in realm '$REALM'" >&2; exit 1; }
+# Resolve the ua client (there can be more than one client with the same
+# clientId in a realm; report that loudly instead of silently picking one).
+CLIENTS_JSON="$TMPDIR/clients.json"
+curl $CURL_TLS -fsS -K "$AUTH_CFG" \
+     "$KEYCLOAK_URL/admin/realms/$REALM/clients?clientId=$CLIENT" > "$CLIENTS_JSON"
+CLIENT_COUNT=$(jq 'length' "$CLIENTS_JSON")
+[ "${CLIENT_COUNT:-0}" -ge 1 ] || { echo "error: Keycloak client '$CLIENT' not found in realm '$REALM'" >&2; exit 1; }
+if [ "$CLIENT_COUNT" -gt 1 ]; then
+  echo "warning: $CLIENT_COUNT clients with clientId '$CLIENT' in realm '$REALM' (ids: $(jq -r '.[].id' "$CLIENTS_JSON" | tr '\n' ' ')); using the first." >&2
+fi
+CLIENT_ID=$(jq -r '.[0].id // empty' "$CLIENTS_JSON")
+[ -n "$CLIENT_ID" ] || { echo "error: could not resolve the internal id of client '$CLIENT'" >&2; exit 1; }
 
 # Fetch the full client representation and keep the other fields intact.
 curl $CURL_TLS -fsS -K "$AUTH_CFG" "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_ID" > "$CLIENT_JSON"
+
+OIDC_CALLBACK_URL="https://$ENDPOINT/oauth/oidc/callback"
+
+if [ "$SHOW_ONLY" = "1" ]; then
+  echo "Client '$CLIENT' (realm $REALM, internal id $CLIENT_ID, matches: $CLIENT_COUNT)"
+  echo "redirectUris currently registered:"
+  jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /'
+  if jq -e --arg cb "$OIDC_CALLBACK_URL" '(.redirectUris // []) | index($cb) != null' "$CLIENT_JSON" >/dev/null; then
+    echo "expected callback: PRESENT ($OIDC_CALLBACK_URL)"
+  else
+    echo "expected callback: MISSING ($OIDC_CALLBACK_URL)"
+  fi
+  echo "post.logout.redirect.uris: $(jq -r '.attributes["post.logout.redirect.uris"] // "(unset)"' "$CLIENT_JSON")"
+  exit 0
+fi
 
 # Get ua client secret for the OIDC client secret field.
 CLIENT_SECRET=$(jq -r '.secret // empty' "$CLIENT_JSON")
 [ -n "$CLIENT_SECRET" ] || { echo "error: client '$CLIENT' has no secret (is it a public client?)" >&2; exit 1; }
 
 # Add the Open WebUI callback to the client redirect URIs without duplicating it.
-OIDC_CALLBACK_URL="https://$ENDPOINT/oauth/oidc/callback"
 jq --arg cb "$OIDC_CALLBACK_URL" '
   .redirectUris = ((.redirectUris // []) as $u
     | if ($u | index($cb)) then $u else ($u + [$cb]) end)
@@ -199,7 +226,17 @@ else
   curl $CURL_TLS -fsS -K "$AUTH_CFG" -X PUT \
     -H "Content-Type: application/json" --data-binary @"$CLIENT_NEW" \
     "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_ID"
-  echo "Registered redirect URI on client '$CLIENT': $OIDC_CALLBACK_URL"
+  # Read the client back and prove the callback is there (a 2xx PUT alone is
+  # not proof; this is what Keycloak matches on the authorize request).
+  curl $CURL_TLS -fsS -K "$AUTH_CFG" "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_ID" > "$CLIENT_JSON"
+  if ! jq -e --arg cb "$OIDC_CALLBACK_URL" '(.redirectUris // []) | index($cb) != null' "$CLIENT_JSON" >/dev/null; then
+    echo "error: PUT succeeded but '$OIDC_CALLBACK_URL' is not in the client's redirectUris after re-read. Current redirectUris:" >&2
+    jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /' >&2
+    exit 1
+  fi
+  echo "Registered redirect URI on client '$CLIENT' (id $CLIENT_ID): $OIDC_CALLBACK_URL"
+  echo "redirectUris now:"
+  jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /'
 fi
 
 if [ "$CREATE_SECRET" = "1" ]; then
