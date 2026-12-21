@@ -1,22 +1,134 @@
 # Open WebUI
 
-When you plan to have a lot of users (talking like more than 10) and several documents in there, consider either using an external database and link it (values.yaml databaseUrl line 338) or bumping up the default value of Persistence from 2Gi to something larger (values.yaml line 226). If you don't do that you might hit weird error messages in the pod logs regarding the sqlite.  
+> **PCAI is a Kubernetes wrapper — you never run `helm` or `kubectl` to deploy.**
+> You import the packaged `open-webui` chart (chart name `open-webui-postgres`,
+> chart 19.3.0 / app 0.14.3) into PCAI once, then drive the whole deployment by
+> setting the chart's values in the PCAI *Helm Values* editor (or via the PCAI
+> API). A few one-time platform prep steps (trust bundle, Keycloak client setup,
+> reading generated Secrets) still use `kubectl` with cluster-admin access.
+>
+> The old chart's uncommitted notes are preserved below and updated for 19.3.0:
+> the OIDC keys are `sso.*` / `sso.oidc.*` (the earlier `oidc:*` snippet
+> was ignored by the template), the PostgreSQL password is no longer a committed
+> demo value, and the first admin comes from a generated Secret instead of a
+> first-come signup race.
 
-## PCAI with Self-signed Certificate
+## Deploying on PCAI
 
-When adding Open WebUI as an additional Framework in a AI Essentials environment that uses self-signed certificates additional steps are required in order to interact with other frameworks within AIE seamlessly, for example models deployed via MLIS.
+Import the chart and set these values in the *Helm Values* editor. Only the
+`ezua` endpoint is site-specific; everything else has a hardened default.
 
-### Edit trust bundle resource
+```yaml
+# values.yaml — the keys PCAI renders from
+ezua:
+  virtualService:
+    endpoint: "open-webui.${DOMAIN_NAME}"      # PCAI substitutes ${DOMAIN_NAME}
+    istioGateway: "istio-system/ezaf-gateway"
+  # Optional platform oauth2-proxy gate in front of the WHOLE host (no notPaths).
+  # Off by default: Open WebUI's own login/OIDC is the gate today. See Security notes.
+  authorizationPolicy:
+    enabled: false
+  # Clone the platform ingress-cert Secret into the release namespace (self-signed clusters).
+  selfSignedCert: false
 
-This step is required only once per cluster! If you have imported additional frameworks before this might have been done already.
+# Bundled PostgreSQL (default on). The password is generated into a Secret; leave
+# postgresql.password and postgresql.existingSecret empty for a new install.
+postgresql:
+  enabled: true
+  persistence:
+    size: 8Gi
+# existingSecret: "my-openwebui-pg"          # key: postgres-password
+# password: ""                               # only to adopt an existing DB (see Upgrading)
+# databaseUrl: "postgresql://<user>:<password>@<host>:<port>/<db>"  # external DB; ignored while postgresql.enabled
 
-Ensure the useDefaultCAs: true flag is added to the spec: section of your bundle. This collects all standard public CAs and cluster custom CAs into a single configmap.
+# Bootstrap admin (default on): created at first startup from a generated Secret.
+adminUser:
+  enabled: true
+  email: "admin@open-webui.local"            # change before first install if you want a real address
+  # existingSecret: "my-openwebui-admin"     # key: admin-password
+  # password: ""                             # discouraged; empty = generated
 
-Run the following command in order to edit the trust bundle
+# Point at models deployed on MLIS (OpenAI-compatible endpoints). No key is committed.
+# Multiple endpoints: URLs in openaiBaseApiUrls, keys matched by position and read
+# from a Secret (semicolon-separated values) — or list them in openaiApiKeys.
+openaiBaseApiUrls:
+  - "https://<model>.<ns>.serving.<domain>/v1"
+openaiApiKeysExistingSecret: "openai-api-keys"   # key: semicolon-separated tokens
+openaiApiKeysExistingSecretKey: "api-keys"
+# Single endpoint alternative (uses the singular key):
+# openaiBaseApiUrl: "https://<model>.<ns>.serving.<domain>/v1"
+# openaiApiKeyExistingSecret: "openai-api-key"
+# openaiApiKeyExistingSecretKey: "api-key"
+
+# SSO / OIDC (optional, off by default; set the exact sso.* keys — see below)
+# sso:
+#   enabled: true
+#   enableSignup: true
+#   oidc:
+#     enabled: true
+#     clientId: "ua"
+#     providerUrl: "http://keycloak.keycloak.svc.cluster.local/realms/UA/.well-known/openid-configuration"
+#     clientExistingSecret: "open-webui-oidc"
+#     clientExistingSecretKey: "client-secret"
 ```
-kubectl edit bundle ezaf-root-ca
+
+**First login.** With the default `adminUser.enabled: true` the chart creates the admin
+account at startup while the database is empty; no first-signup race is possible.
+Read the generated password (Secret `<helm-fullname>-admin`, key `admin-password`;
+for release `open-webui` that is `open-webui-open-webui-postgres-admin`):
+
+```bash
+kubectl -n <namespace> get secret -l app.kubernetes.io/component=open-webui-postgres -o name
+kubectl -n <namespace> get secret <fullname>-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
-Add the following section:
+
+Log in as `adminUser.email` (default `admin@open-webui.local`) with that password
+through the local login form (`ENABLE_LOGIN_FORM: "true"`), then change it in
+*Settings → Account*. To choose your own email or password before the first
+install, set `adminUser.email` and either `adminUser.existingSecret` (key
+`admin-password`) or `adminUser.password`.
+
+**Users and roles (hardened defaults).**
+
+| Setting | Default | Effect |
+|---|---|---|
+| `DEFAULT_USER_ROLE` | `pending` | New signup/OIDC-JIT users see the pending screen until an admin approves them; no auto-activation. |
+| `ENABLE_SIGNUP` | `false` | Local self-registration is closed. Admins create users in *Settings → Users*; OIDC JIT is separate. |
+| `ENABLE_LOGIN_FORM` | `true` | Local login form for the bootstrap admin. Set `false` only for an SSO-only instance. |
+| `ENABLE_INITIAL_ADMIN_SIGNUP` | `false` | Blocks the empty-DB signup bootstrap when the login form is off. |
+| `adminUser.enabled` | `true` | Headless bootstrap admin from a Secret; closes the fresh-database first-signup-becomes-admin race. |
+
+If you disable `adminUser` (`adminUser.enabled: false`) on an empty database, then:
+- with `ENABLE_LOGIN_FORM: "true"`, the first local signup becomes admin (Open WebUI
+  ignores `ENABLE_SIGNUP` for the very first account and then disables signup in the DB);
+- with `ENABLE_LOGIN_FORM: "false"`, signup is refused unless you set
+  `ENABLE_INITIAL_ADMIN_SIGNUP: "true"` for the bootstrap (or use the OIDC first-login
+  flow below).
+Either way, do the bootstrap deliberately and immediately after import.
+
+**Scale the DB.** When you plan to have a lot of users (talking like more than 10)
+and several documents in there, either use an external database (`databaseUrl`,
+with `postgresql.enabled: false`) or raise `postgresql.persistence.size`
+(default 8Gi). The Open WebUI data PVC defaults to 20Gi for uploads and local
+data. If you do not size it, you might hit weird error messages in the pod logs
+regarding the database/storage.
+
+## PCAI with self-signed certificate
+
+When adding Open WebUI as an additional Framework in an AI Essentials
+environment that uses self-signed certificates, additional steps are required
+to interact with other frameworks within AIE seamlessly — for example models
+deployed via MLIS.
+
+### Edit the trust bundle resource (one-time platform-admin step)
+
+> This step is required only once per cluster, and it is a PCAI/platform
+> admin action, not an app deployment step. If frameworks have been imported
+> before, it may already be done.
+
+Ensure the `useDefaultCAs: true` flag is added to the `spec:` section of your
+bundle. This collects all standard public CAs and cluster custom CAs into a
+single configmap:
 
 ```
 spec:
@@ -30,51 +142,225 @@ spec:
       key: ezaf-root-ca.crt
 ```
 
+Note: By default `useDefaultCAs` is often not set. Once the bundle is edited,
+the `ezaf-root-ca` configmap is automatically updated in every namespace.
 
-Note: By default, useDefaultCAs is often not set. Once you edit the bundle, the ezaf-root-ca configmap is automatically updated in every namespace.
+### Enable the root CA in Open WebUI values
 
-### Edit values file of Open WebUI
+The 19.3.0 chart mounts the bundle and exports the certificate env vars for you:
+set `ezafRootCa.enabled: true`. Defaults match the ConfigMap created by the
+bundle (`ezaf-root-ca`, key `ezaf-root-ca.crt`, mount path
+`/etc/ssl/certs/ca-certificates.crt`) and set `REQUESTS_CA_BUNDLE`,
+`SSL_CERT_FILE` and `AIOHTTP_CLIENT_SESSION_SSL`:
 
-You will want to edit the values and
-* add the volume
+```yaml
+ezafRootCa:
+  enabled: true
+  # configMapName: "ezaf-root-ca"           # override if your trust bundle target differs
+  # configMapKey: "ezaf-root-ca.crt"
+  # mountPath: "/etc/ssl/certs/ca-certificates.crt"
 ```
-  - configMap:
+
+For reference, the equivalent manual configuration (only needed on older charts
+or if the ConfigMap name/key differs) is:
+
+```yaml
+volumes:
+  - name: ezaf-root-ca
+    configMap:
       defaultMode: 420
+      name: ezaf-root-ca
       items:
       - key: ezaf-root-ca.crt
         path: ca-certificates.crt
-      name: ezaf-root-ca
-    name: ezaf-root-ca
-```
-
-* add the volume mount
-```
+volumeMounts:
+  container:
     - mountPath: /etc/ssl/certs/ca-certificates.crt
       name: ezaf-root-ca
       readOnly: true
       subPath: ca-certificates.crt
-```
-
-* add the environment variables
-```
-    - name: REQUESTS_CA_BUNDLE
-      value: /etc/ssl/certs/ca-certificates.crt
-    - name: SSL_CERT_FILE
-      value: /etc/ssl/certs/ca-certificates.crt
-    - name: AIOHTTP_CLIENT_SESSION_SSL
-      value: /etc/ssl/certs/ca-certificates.crt
+extraEnvVars:
+  REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+  SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+  AIOHTTP_CLIENT_SESSION_SSL: /etc/ssl/certs/ca-certificates.crt
 ```
 
 ## Single Sign-On (SSO) with OIDC
 
-Open WebUI can be configured to use OAuth and SSO with OpenID Connect (OIDC) that is used for identity and access management in AIE. There is an included script that automates the addition of a valid redirect URI for the keycloak OIDC endpoint as well as the client secret required with the Open WebUI [values.yaml](8.12.2/values.yaml#L646).
+Open WebUI can be configured to use OAuth and SSO with OpenID Connect (OIDC),
+which is used for identity and access management in PCAI/AIE (Keycloak realm
+`UA`, client `ua`). The included script automates the addition of a valid
+redirect URI for the Keycloak OIDC endpoint and prints the client secret.
 
-You can run the provided bash script ([configure_oidc.sh](configure_oidc.sh)) within a terminal that is configured with the `KUBECONFIG` admin access through `kubectl` to the AIE environment:
+### 1. Register the Open WebUI callback and get the client secret
+
+Run the provided script ([configure_oidc.sh](configure_oidc.sh)) from a terminal
+configured with the admin `KUBECONFIG` (it reads Keycloak's `admin-pass` Secret):
 
 ```bash
 chmod +x configure_oidc.sh
-./configure_oidc.sh
+./configure_oidc.sh --create-secret
 ```
 
-It will print out the `clientSecret` that you can copy into the Open WebUI [values.yaml](8.12.2/values.yaml#L646).
+What the script does:
+- adds `https://open-webui.<domain>/oauth/oidc/callback` to the `ua` client in
+  realm `UA` (preserving the rest of the client representation; it no longer
+  overwrites client fields);
+- prints the secret and, with `--create-secret`, creates/updates the Secret
+  `open-webui-oidc` (key `client-secret`) in the release namespace (default
+  `open-webui`; override with `--namespace` or `OPENWEBUI_NAMESPACE`);
+- uses TLS verification by default. On a self-signed cluster pass
+  `KEYCLOAK_CA_CERT=/path/to/ca.crt` (or set `KEYCLOAK_INSECURE=1` to opt into
+  `-k` for one run).
 
+Without `--create-secret` the script prints the `clientSecret` value; either
+copy it into `sso.oidc.clientSecret` (stored in the PCAI values — not
+recommended) or create a Secret yourself:
+
+```bash
+kubectl -n <namespace> create secret generic open-webui-oidc \
+  --from-literal=client-secret='<secret from configure_oidc.sh>'
+```
+
+### 2. Set the sso.* values (the chart reads these exact keys)
+
+```yaml
+sso:
+  enabled: true
+  # JIT account creation for OIDC logins. Enable for onboarding; new users start
+  # as DEFAULT_USER_ROLE (pending) unless the groups role mapping below grants a role.
+  enableSignup: true
+  enableRoleManagement: true
+  oidc:
+    enabled: true
+    clientId: "ua"                          # already the PCAI default
+    providerUrl: "http://keycloak.keycloak.svc.cluster.local/realms/UA/.well-known/openid-configuration"
+    clientExistingSecret: "open-webui-oidc" # preferred
+    clientExistingSecretKey: "client-secret"
+    # clientSecret: "<from configure_oidc.sh>"  # only if not using existingSecret
+  roleManagement:
+    rolesClaim: "groups"                    # already the PCAI default
+    allowedRoles: "*"                       # "*" = any token with a groups claim; set to exact Keycloak group value(s) to gate
+    adminRoles: "admin"                     # exact Keycloak admin group value(s)
+```
+
+`WEBUI_URL` and `OPENID_REDIRECT_URI` are derived from
+`ezua.virtualService.endpoint` automatically (`https://<endpoint>` and
+`https://<endpoint>/oauth/oidc/callback`) unless you override them in `extraEnvVars`.
+If you change the endpoint, re-run `configure_oidc.sh` so Keycloak has the new
+callback.
+
+### 3. First login / onboarding flow
+
+**OIDC onboarding (recommended; keeps the generated bootstrap admin).** With the
+default `adminUser` the database already has an admin, so the first OIDC user
+is **not** promoted to admin: with `sso.enableSignup: true` they are created as
+`pending` (or mapped to `user`/`admin` if the `groups` claim matches
+`allowedRoles`/`adminRoles`) and approved by the bootstrap admin in
+*Settings → Users*. This is the safest path and avoids any auto-admin race.
+
+**Choosing who gets in (role mapping).** The shipped defaults keep the PCAI
+groups strategy but avoid locking every SSO user out:
+`enableRoleManagement: true`, `rolesClaim: groups`, `allowedRoles: "*"`,
+`adminRoles: "admin"`. Open WebUI 0.14.3 denies a login whose token carries a
+`groups` claim that matches neither list, and its own empty-value fallback is
+only `user,admin` / `admin` — so empty values can 403 tokens carrying other
+group names. `"*"` admits any authenticated token that has a `groups` claim as
+active `user`; tokens without a `groups` claim stay `pending` until approved.
+- To gate access to specific Keycloak groups, replace `"*"` with the exact
+  claim value(s) (e.g. `"/UA-Users"` or `open-webui-users`) and set
+  `adminRoles` to the admin group value(s) (a matching `adminRoles` value gives
+  `admin`; a matching `allowedRoles` value gives active `user`).
+- To require **admin approval for every JIT user** even when the token carries a
+  groups claim, set `enableRoleManagement: false`: new OIDC users then keep
+  `DEFAULT_USER_ROLE` (`pending`) until approved. (Existing accounts keep
+  their role.)
+
+**First-OIDC-login-becomes-admin bootstrap (only when you disable `adminUser`).**
+If `adminUser.enabled: false` and the database is empty, Open WebUI promotes the
+first OIDC account to admin when `sso.enableSignup: true`. Do this immediately
+after import with the intended admin account, before exposing the endpoint; then
+gate who may log in with `allowedRoles`/`adminRoles` and consider turning
+`sso.enableSignup` off once accounts exist. Open WebUI's role management
+(`enableRoleManagement: true`, `rolesClaim: groups`) reads the Keycloak
+`groups` claim: a groups-claim value matching `adminRoles` gives admin, matching
+`allowedRoles` gives active user (this bypasses `pending`), and a user with
+no groups claim keeps `DEFAULT_USER_ROLE` (`pending`). Open WebUI's own
+fallback when these values are empty is `user,admin` (allowed) / `admin`
+(admin), so a token carrying a `groups` claim with other names is denied with
+"Access Prohibited"; that is why PCAI defaults to `allowedRoles: "*"` and
+`adminRoles: "admin"`. Replace them with your realm's exact group values to
+gate access.
+
+If you keep the old ReadMe flow of copying `clientSecret` into values: note that
+the correct key is `sso.oidc.clientSecret` (and `sso.enabled`,
+`sso.oidc.enabled` must both be `true`). The template refuses to render OIDC
+with neither `sso.oidc.clientSecret` nor `sso.oidc.clientExistingSecret`, and
+there is no placeholder secret in the shipped values.
+
+## Upgrading from chart 16.3.0 (app 0.13.5 → 0.14.3)
+
+Back up the database first: Open WebUI 0.14.0 is a breaking 0.x release and runs
+migrations on startup.
+
+1. **PostgreSQL password.** 16.3.0 initialised the bundled PostgreSQL with a fixed
+   demo password (equal to the database/user name, `openwebui`). The new chart
+   generates a random password, which will not match an existing data volume.
+   For an existing release set `postgresql.password` to the old password (it is
+   wrapped into the chart Secret and kept) or point `postgresql.existingSecret`
+   at a Secret holding it under key `postgres-password`, then upgrade. For a
+   fresh install leave both empty to use the generated Secret. Alternatively
+   migrate to an external DB with `postgresql.enabled: false` + `databaseUrl`.
+2. **Persisted Open WebUI config.** Open WebUI stores ConfigVar values in its
+   database and existing DB values win over new env defaults. After the upgrade
+   review *Settings → Admin → Authentication/Admin* (or reset config once with
+   `RESET_CONFIG_ON_START=true`) to confirm `DEFAULT_USER_ROLE=pending`,
+   `ENABLE_SIGNUP=false` and your intended `ENABLE_LOGIN_FORM`; old values such
+   as `default_user_role=user` otherwise stay in effect.
+3. **Bootstrap admin.** With an existing DB the headless admin is not created
+   (it only runs while there are no users); your existing admin keeps working.
+   The generated `<fullname>-admin` Secret is created but unused. Rotate the
+   old admin's password if the old chart's signup defaults were ever exposed.
+4. **OIDC.** The old placeholder `clientSecret` is gone. Provide the real secret
+   via `sso.oidc.clientExistingSecret` (run `configure_oidc.sh --create-secret`)
+   or `sso.oidc.clientSecret`, and set `sso.enabled: true` +
+   `sso.oidc.enabled: true`.
+5. **Hardened defaults** now ship: pipelines/terminals/tika/ollama off,
+   `openaiApiKey` empty, `persistence.size` 20Gi. Set what you need explicitly.
+
+## Security notes and residuals
+
+- **No platform SSO gate by default.** Open WebUI authenticates with its own login
+  or OIDC; the chart does not render an Istio AuthorizationPolicy unless you set
+  `ezua.authorizationPolicy.enabled: true`. That optional policy puts the
+  platform `oauth2-proxy` gate in front of the **whole host** (no `notPaths`
+  carve-outs; selector `istio: ingressgateway`, which is the only selector that
+  matches the live gateway pods). When enabled, Open WebUI's own login still sits
+  behind the gate for direct/in-cluster access; an SSO-only setup should therefore
+  enable OIDC as well.
+- **No committed credentials.** The bootstrap admin password and PostgreSQL
+  password are generated into Secrets (`<fullname>-admin`,
+  `<fullname>-postgresql`; both carry `helm.sh/resource-policy: keep`) or come
+  from `existingSecret`. `openaiApiKey`, all SSO client secrets and the OIDC
+  placeholder are empty in values. `WEBUI_SECRET_KEY` is not committed either:
+  the container generates and persists it under the data PVC; pin it from a Secret
+  via `extraEnvVars` if you run multiple replicas.
+- **Remote tools off.** Pipelines, Terminals, Tika and Ollama subcharts are
+  disabled by default. Pipelines has no built-in API-key mechanism — if enabled,
+  set `pipelines.extraEnvVars` `PIPELINES_API_KEY` from a Secret and match it
+  with `openaiApiKeyExistingSecret`. Terminals generates its own `api-key`.
+  Ollama (if re-enabled) gets `hpe-ezua/resource-type: gpu` on its pods.
+- **configure_oidc.sh** needs cluster-admin `KUBECONFIG` because it reads the
+  Keycloak `admin-pass` Secret and mutates the shared `ua` client. It keeps the
+  client's other fields and uses TLS verification by default (see above); the
+  Keycloak `ua` client is shared with other AIE components, so treat the
+  printed client secret as sensitive.
+- **Residual risk:** "pending" users can sign in to the pending screen only; no
+  content/endpoints. Local password login remains enabled for the bootstrap admin
+  unless you set `ENABLE_LOGIN_FORM: "false"` (then use OIDC). OIDC role
+  mapping is only as strong as the Keycloak groups claim — verify the realm emits
+  it before relying on `allowedRoles`/`adminRoles` gating. With the default
+  `allowedRoles: "*"`, a token that carries a `groups` claim is admitted as an
+  active `user` without `pending` approval; tighten `allowedRoles` to real
+  group names (or set `enableRoleManagement: false`) if every OIDC user must be
+  approved by an admin.
