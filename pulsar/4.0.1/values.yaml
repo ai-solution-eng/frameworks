@@ -135,16 +135,28 @@ components:
   # toolset
   toolset: true
   # pulsar manager
-  ### PCAI Validation
-  # pulsar_manager: false
-  pulsar_manager: True
+  # PCAI: OFF by default. The manager image apachepulsar/pulsar-manager:v0.4.0
+  # (pushed 2023-05-12, abandoned upstream) carries 113 CRITICAL findings, including
+  # KEV-listed Spring4Shell (CVE-2022-22965), Ghostcat (CVE-2020-1938) and Tomcat
+  # (CVE-2025-24813), and the chart previously defaulted its UI/DB admin passwords
+  # to the literal "password". Enable only with a patched/own image
+  # (images.pulsar_manager.repository/tag) and the gateway SSO gate
+  # (ezua.authorizationPolicy.enabled=true). See pulsar/README.md.
+  # The manager is the only HTTP endpoint in this chart: while disabled, no
+  # VirtualService/AuthorizationPolicy or manager Service/StatefulSet/init Job is
+  # rendered (the Pulsar broker speaks its binary protocol, not HTTP).
+  pulsar_manager: false
 
 # default image repository for pulsar images
 defaultPulsarImageRepository: apachepulsar/pulsar-all
 
 # default image tag for pulsar images
 # uses chart's appVersion when unspecified
-defaultPulsarImageTag:
+# PCAI: pinned to the latest 4.0.x LTS patch (2026-10-05). The upstream chart
+# appVersion is 4.0.4, which carried 12 CRITICAL findings in the 2026-12-10 chart
+# CVE scan (incl. KEV CVE-2026-111497). 4.0.4 -> 4.0.14 is a same-line patch; the
+# chart 4.0.1 templates are unchanged. Revisit with the chart upgrade to 4.8.x.
+defaultPulsarImageTag: "4.0.14"
 
 # default pull policy for all images
 defaultPullPolicy: IfNotPresent
@@ -1546,6 +1558,12 @@ victoria-metrics-k8s-stack:
   ## Refer to https://github.com/grafana/helm-charts/blob/main/charts/grafana/values.yaml
   grafana:
     enabled: true
+    # PCAI: the Grafana subchart's Helm test hook runs docker.io/bats/bats:v1.4.1
+    # (1 CRITICAL, base-image brotli). Test objects are rendered by `helm template`
+    # and therefore scanned, but only run on an explicit `helm test`; keep them
+    # off by default. Set to true to enable `helm test` for Grafana.
+    testFramework:
+      enabled: false
     # Use random password at installation time for Grafana by default by setting empty value to `adminPassword`.
     # You can find out the actual password by running the following command:
     # kubectl get secret -l app.kubernetes.io/name=grafana -o=jsonpath="{.items[0].data.admin-password}" | base64 --decode
@@ -1730,6 +1748,20 @@ ezua:
     endpoint: "pulsar-manager.${DOMAIN_NAME}"
     # endpoint: "pulsar_manager"
     istioGateway: "istio-system/ezaf-gateway"
+  # PCAI: Istio gateway SSO gate (oauth2-proxy) in front of pulsar-manager.
+  # Rendered only when components.pulsar_manager=true; a disabled manager has no
+  # endpoint, so no dangling VirtualService/AuthorizationPolicy is rendered.
+  # The selector MUST be {istio: ingressgateway}: the live gateway pods are
+  # labelled app=istio-ingressgateway,istio=ingressgateway. providerName MUST stay
+  # "oauth2-proxy": Istio allows only ONE CUSTOM provider per workload and every
+  # PCAI tile on the shared ingress gateway uses oauth2-proxy; a different provider
+  # makes the gateway fail closed ("RBAC: access denied") for the WHOLE platform.
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
 
 pulsar_manager:
   component: pulsar-manager
@@ -1817,8 +1849,13 @@ pulsar_manager:
   ## On first install, the helm chart tries to reuse an existing secret with matching name by default
   ## if this should fail it uses the given username and password to create a new secret
   ## if either are missing the default value of "pulsar" is used for the username or a random password is generated
-  ## And decode any key by using:
-  ## kubectl get secret -l component=pulsar-manager -o=jsonpath="{.items[0].data.UI_PASSWORD}" | base64 --decode
+  ## PCAI: no default passwords. ui_password and db_password default to empty, so the
+  ## Secret template generates a random 32-character value per key (preserved across
+  ## upgrades by the lookup of the existing, kept "*-pulsar-manager-secret" Secret).
+  ## Read the generated credentials from the kept Secret (in the release namespace):
+  ##   kubectl -n <namespace> get secret -l component=pulsar-manager -o=jsonpath='{.items[0].data.UI_PASSWORD}' | base64 -d; echo
+  ##   kubectl -n <namespace> get secret -l component=pulsar-manager -o=jsonpath='{.items[0].data.DB_PASSWORD}' | base64 -d; echo
+  ## (UI_USERNAME and DB_USERNAME default to "pulsar".)
   admin:
     ## Setting a value at existingSecret disables automatic creation of the secret for pulsar_manager admin credentials and instead uses an existing secret to initialize pulsar-manager
     ## The existing secret should have the following keys:
@@ -1828,9 +1865,9 @@ pulsar_manager:
     ## UI_USERNAME: <UI username>
     existingSecret: ""
     ui_username: "pulsar"
-    ui_password: "password"  # leave empty for random password
+    ui_password: ""  # keep empty: random 32-char password generated into the kept Secret
     db_username: "pulsar"
-    db_password: "password"  # leave empty for random password
+    db_password: ""  # keep empty: random 32-char password generated into the kept Secret
 
 # These are jobs where job ttl configuration is used
 # pulsar-helm-chart/charts/pulsar/templates/pulsar-cluster-initialize.yaml

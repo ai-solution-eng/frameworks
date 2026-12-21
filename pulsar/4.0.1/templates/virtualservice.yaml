@@ -1,3 +1,9 @@
+{{- if .Values.components.pulsar_manager }}
+#
+# PCAI: pulsar-manager is the only HTTP endpoint in this chart. This VirtualService
+# (and the gateway AuthorizationPolicy) is rendered only while the manager is
+# enabled; a disabled manager leaves no dangling endpoint.
+#
 apiVersion: networking.istio.io/v1alpha3
 kind: VirtualService
 metadata:
@@ -20,3 +26,4 @@ spec:
             port:
               # Insert target service port number here
               number: {{ .Values.pulsar_manager.service.port }}
+{{- end }}
