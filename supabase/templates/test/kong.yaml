@@ -34,10 +34,10 @@ spec:
                   key: password
                   {{- end }}
           name: test-kong
-          image: kdevup/curljq
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
+          imagePullPolicy: {{ .Values.test.image.pullPolicy }}
           command:
-            - /bin/bash
+            - /bin/sh
             - -c
             - |
               echo "Attempting to access dashboard with provided credentials..."

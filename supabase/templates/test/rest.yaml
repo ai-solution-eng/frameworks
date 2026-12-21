@@ -13,12 +13,13 @@ spec:
     spec:
       containers:
         - name: test-rest
-          image: kdevup/curljq
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
+          imagePullPolicy: {{ .Values.test.image.pullPolicy }}
           command:
-            - /bin/bash
+            - /bin/sh
             - -c
             - |
+              set -e
               curl -sfo /dev/null \
                 http://{{ include "supabase.rest.fullname" . }}:{{ .Values.service.rest.port }}
               echo "Sevice {{ include "supabase.rest.fullname" . }} is healthy."

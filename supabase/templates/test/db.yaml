@@ -27,8 +27,8 @@ spec:
               {{- end }}
             - name: DB_PORT
               value: {{ .Values.environment.auth.DB_PORT | quote }}
-          image: postgres:15-alpine
-          imagePullPolicy: IfNotPresent
+          image: {{ .Values.postgresClient.image }}
+          imagePullPolicy: {{ .Values.postgresClient.pullPolicy }}
           name: test-db
       restartPolicy: Never
 {{- end }}

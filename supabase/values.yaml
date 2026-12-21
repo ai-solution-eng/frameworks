@@ -527,6 +527,23 @@ image:
     tag: "0.53.0-alpine"
     pullSecrets: []
 
+# Helm test-hook image (templates/test/*). The hooks run only on `helm test`
+# and are never part of a normal install. Pinned to a maintained image: the old
+# hard-coded `kdevup/curljq` (Alpine 2021) carried 8 critical findings.
+test:
+  image:
+    repository: curlimages/curl
+    tag: "8.24.0"
+    pullPolicy: IfNotPresent
+
+# PostgreSQL client image (pg_isready) used by the db Helm test and the
+# wait-for-DB init containers in templates/*/deployment.yaml. Pinned to a
+# current postgres image (was `postgres:15-alpine`, 1 critical); keep it bumped
+# with the runtime images. `image`/`pullPolicy` are used as-is.
+postgresClient:
+  image: postgres:17-alpine3.25
+  pullPolicy: IfNotPresent
+
 environment:
   analytics:
     LOGFLARE_NODE_HOST: 127.0.0.1

@@ -13,11 +13,12 @@ spec:
     spec:
       containers:
         - name: test-minio
-          image: kdevup/curljq
+          image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
           command:
-            - /bin/bash
+            - /bin/sh
             - -c
             - |
+              set -e
               curl -sfo /dev/null \
                 http://{{ include "supabase.minio.fullname" . }}:{{ .Values.service.minio.port }}/minio/health/live
               echo "Sevice {{ include "supabase.minio.fullname" . }} is healthy."

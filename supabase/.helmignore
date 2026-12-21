@@ -21,3 +21,6 @@
 .idea/
 *.tmproj
 .vscode/
+
+# Packaged charts in the chart directory (do not nest the archive in itself)
+*.tgz

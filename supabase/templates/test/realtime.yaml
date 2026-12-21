@@ -13,12 +13,13 @@ spec:
     spec:
       containers:
         - name: test-realtime
-          image: kdevup/curljq
-          imagePullPolicy: IfNotPresent
+          image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
+          imagePullPolicy: {{ .Values.test.image.pullPolicy }}
           command:
-            - /bin/bash
+            - /bin/sh
             - -c
             - |
+              set -e
               curl -sfo /dev/null \
                 http://{{ include "supabase.realtime.fullname" . }}:{{ .Values.service.realtime.port }}
               echo "Sevice {{ include "supabase.realtime.fullname" . }} is healthy."

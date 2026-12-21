@@ -31,8 +31,8 @@ spec:
         {{- toYaml .Values.deployment.storage.podSecurityContext | nindent 8 }}
       initContainers:
         - name: init-db
-          image: postgres:15-alpine
-          imagePullPolicy: IfNotPresent
+          image: {{ .Values.postgresClient.image }}
+          imagePullPolicy: {{ .Values.postgresClient.pullPolicy }}
           env:
             - name: DB_HOST
               {{- if .Values.deployment.db.enabled }}
