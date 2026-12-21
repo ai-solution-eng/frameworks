@@ -269,6 +269,9 @@ What the script does:
 - uses TLS verification by default. On a self-signed cluster pass
   `KEYCLOAK_CA_CERT=/path/to/ca.crt` (or set `KEYCLOAK_INSECURE=1` to opt into
   `-k` for one run);
+- accepts `--remove` (with `--endpoint`) to delete that callback from the `ua`
+  client again (e.g. to clean up a callback registered for a mistyped hostname); it
+  never touches the Secret;
 - accepts `--show` (print the `ua` client's current `redirectUris`, the expected
   callback and whether it is present, then exit without changing anything), which is the
   first thing to run when Keycloak answers *Invalid parameter: redirect_uri*;
@@ -315,6 +318,13 @@ sso:
 `https://<endpoint>/oauth/oidc/callback`) unless you override them in `extraEnvVars`.
 If you change the endpoint, re-run `configure_oidc.sh` so Keycloak has the new
 callback.
+
+> **`--endpoint` must be exactly the host in `ezua.virtualService.endpoint`**
+> (character-for-character: `open-webui-x` and `openwebui-x` are different
+> hostnames). A mismatch registers a callback Keycloak never receives, and the SSO
+> button then shows *Invalid parameter: redirect_uri*. Use `--show` with the same
+> `--endpoint` to compare, and `--remove --endpoint <wrong-host>` to clean the stale
+> entry up.
 
 ### 3. First login / onboarding flow
 

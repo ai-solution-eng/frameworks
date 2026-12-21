@@ -16,6 +16,9 @@
 #   --show              print the ua client's current redirect URIs and exit
 #                       (read-only; makes no changes) - use to diagnose
 #                       'Invalid parameter: redirect_uri'.
+#   --remove            instead of adding, remove this --endpoint's callback from
+#                       the ua client (e.g. to clean up a typo'd hostname you
+#                       registered by mistake). Combine with --endpoint.
 #   --create-secret     create or update the Kubernetes Secret
 #                       "<ns>/open-webui-oidc" (key: client-secret) with the
 #                       client secret, so the values never contain the secret.
@@ -62,6 +65,7 @@ SECRET_KEY="client-secret"
 NAMESPACE="${OPENWEBUI_NAMESPACE:-open-webui}"
 CREATE_SECRET=0
 SHOW_ONLY=0
+REMOVE_ONLY=0
 KUBECONFIG_OPT="${OPENWEBUI_KUBECONFIG:-}"
 PROXY_URL="${OPENWEBUI_PROXY:-}"
 
@@ -73,6 +77,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --create-secret) CREATE_SECRET=1; shift ;;
     --show) SHOW_ONLY=1; shift ;;
+    --remove) REMOVE_ONLY=1; shift ;;
     --namespace)
       [ "$#" -ge 2 ] || { echo "error: --namespace needs a value" >&2; exit 2; }
       NAMESPACE="$2"; shift 2 ;;
@@ -213,30 +218,52 @@ CLIENT_SECRET=$(jq -r '.secret // empty' "$CLIENT_JSON")
 [ -n "$CLIENT_SECRET" ] || { echo "error: client '$CLIENT' has no secret (is it a public client?)" >&2; exit 1; }
 
 # Add the Open WebUI callback to the client redirect URIs without duplicating it.
-jq --arg cb "$OIDC_CALLBACK_URL" '
-  .redirectUris = ((.redirectUris // []) as $u
-    | if ($u | index($cb)) then $u else ($u + [$cb]) end)
-' "$CLIENT_JSON" > "$CLIENT_NEW"
+if [ "$REMOVE_ONLY" = "1" ]; then
+  jq --arg cb "$OIDC_CALLBACK_URL" '
+    .redirectUris = ((.redirectUris // []) | map(select(. != $cb)))
+  ' "$CLIENT_JSON" > "$CLIENT_NEW"
+else
+  jq --arg cb "$OIDC_CALLBACK_URL" '
+    .redirectUris = ((.redirectUris // []) as $u
+      | if ($u | index($cb)) then $u else ($u + [$cb]) end)
+  ' "$CLIENT_JSON" > "$CLIENT_NEW"
+fi
 
 if cmp -s "$CLIENT_JSON" "$CLIENT_NEW"; then
-  echo "Redirect URI already registered on client '$CLIENT': $OIDC_CALLBACK_URL"
+  if [ "$REMOVE_ONLY" = "1" ]; then
+    echo "Redirect URI was not registered on client '$CLIENT': $OIDC_CALLBACK_URL"
+  else
+    echo "Redirect URI already registered on client '$CLIENT': $OIDC_CALLBACK_URL"
+  fi
 else
-  # PUT the full client representation (with the appended redirect URI) so the
-  # client's other settings are preserved.
+  # PUT the full client representation so the client's other settings are preserved.
   curl $CURL_TLS -fsS -K "$AUTH_CFG" -X PUT \
     -H "Content-Type: application/json" --data-binary @"$CLIENT_NEW" \
     "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_ID"
-  # Read the client back and prove the callback is there (a 2xx PUT alone is
-  # not proof; this is what Keycloak matches on the authorize request).
+  # Read the client back and prove the change landed (a 2xx PUT alone is not
+  # proof; this list is what Keycloak matches on the authorize request).
   curl $CURL_TLS -fsS -K "$AUTH_CFG" "$KEYCLOAK_URL/admin/realms/$REALM/clients/$CLIENT_ID" > "$CLIENT_JSON"
-  if ! jq -e --arg cb "$OIDC_CALLBACK_URL" '(.redirectUris // []) | index($cb) != null' "$CLIENT_JSON" >/dev/null; then
-    echo "error: PUT succeeded but '$OIDC_CALLBACK_URL' is not in the client's redirectUris after re-read. Current redirectUris:" >&2
-    jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /' >&2
-    exit 1
+  if [ "$REMOVE_ONLY" = "1" ]; then
+    if jq -e --arg cb "$OIDC_CALLBACK_URL" '(.redirectUris // []) | index($cb) != null' "$CLIENT_JSON" >/dev/null; then
+      echo "error: PUT succeeded but '$OIDC_CALLBACK_URL' is still in the client's redirectUris after re-read." >&2
+      exit 1
+    fi
+    echo "Removed redirect URI from client '$CLIENT' (id $CLIENT_ID): $OIDC_CALLBACK_URL"
+  else
+    if ! jq -e --arg cb "$OIDC_CALLBACK_URL" '(.redirectUris // []) | index($cb) != null' "$CLIENT_JSON" >/dev/null; then
+      echo "error: PUT succeeded but '$OIDC_CALLBACK_URL' is not in the client's redirectUris after re-read. Current redirectUris:" >&2
+      jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /' >&2
+      exit 1
+    fi
+    echo "Registered redirect URI on client '$CLIENT' (id $CLIENT_ID): $OIDC_CALLBACK_URL"
   fi
-  echo "Registered redirect URI on client '$CLIENT' (id $CLIENT_ID): $OIDC_CALLBACK_URL"
   echo "redirectUris now:"
   jq -r '(.redirectUris // [])[]' "$CLIENT_JSON" | sed 's/^/  - /'
+fi
+
+# --remove only edits the client; it never touches the Secret or prints values.
+if [ "$REMOVE_ONLY" = "1" ]; then
+  exit 0
 fi
 
 if [ "$CREATE_SECRET" = "1" ]; then
