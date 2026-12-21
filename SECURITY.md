@@ -199,7 +199,7 @@ Treat everything below as compromised; the repositories keep the old values in g
 | Harbor | admin password, internal DB password, `secretKey`, registry credentials (including anything deployed from the removed 1.17.0 chart) |
 | MinIO | root user/password |
 | pgAdmin4 | admin email/password and any stored server passwords |
-| n8n | basic-auth password, encryption key (keep the old key during migration), DB password; the live n8n release on G2 used site values `admin@hpe.com` / a demo password / `demo-encryption-key-12345` — rotate those and remove the site overlay |
+| n8n | basic-auth password, encryption key (preserve the old key during migration), DB password; a live n8n release on the lab cluster carried site-specific values with a demo password and a weak static encryption key — rotate all three and remove the site overlay |
 | Authentik | `secret_key`, DB password |
 | OpenMetadata | root/DB/Fernet/Airflow/API/JWT credentials + the default admin login |
 | Weaviate / Qdrant | API keys (new generated keys take effect on upgrade; old anonymous/no-key access ends) |

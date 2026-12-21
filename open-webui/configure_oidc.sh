@@ -136,15 +136,15 @@ if ! DOMAIN_NAME="$("$KUBECTL_BIN" get cm ezapp-manager-parameters -n ezapp-syst
     if [ -n "${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
       echo "  proxy:      https_proxy=${https_proxy:-} HTTPS_PROXY=${HTTPS_PROXY:-} all_proxy=${all_proxy:-}"
     else
-      echo "  proxy:      NONE - if the API server (e.g. 192.168.50.10:6443) is only reachable through an SSH tunnel, set one."
+      echo "  proxy:      NONE - if the API server is only reachable through an SSH tunnel, set one."
     fi
     echo "  kubectl:    $(tr '\n' ' ' < "$PREFLIGHT_ERR" | cut -c1-300)"
     echo
     echo "  A shell helper (e.g. fish k) that passes --kubeconfig and sets https_proxy per call does"
     echo "  not configure this script plain kubectl/curl. Pass --kubeconfig/--proxy, or export them:"
-    echo "    ./configure_oidc.sh --kubeconfig \$HOME/SSH/G2/g2_kubeconfig.yaml --proxy socks5://127.0.0.1:1080 \\"
+    echo "    ./configure_oidc.sh --kubeconfig /path/to/kubeconfig --proxy socks5://127.0.0.1:1080 \\"
     echo "        --namespace <ns> --endpoint <host> --create-secret"
-    echo "    # or: set -gx KUBECONFIG \$HOME/SSH/G2/g2_kubeconfig.yaml; set -gx https_proxy socks5://127.0.0.1:1080"
+    echo "    # or: set -gx KUBECONFIG /path/to/kubeconfig; set -gx https_proxy socks5://127.0.0.1:1080"
   } >&2
   rm -f "$PREFLIGHT_ERR"
   exit 1
