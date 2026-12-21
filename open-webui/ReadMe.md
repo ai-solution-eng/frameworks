@@ -162,6 +162,11 @@ Notes:
   shared `ua` client, but the script also adds the new redirect URI. Re-running it for the
   new endpoint is idempotent.
 - Old releases keep running unchanged; the new chart never touches their resources.
+- **Proxy / kubeconfig:** `configure_oidc.sh` shells out to plain `kubectl` and `curl`, so a
+  helper that sets `--kubeconfig` / `https_proxy` per call does not reach it. Pass
+  `--kubeconfig <path> --proxy <url>` (exported to both tools), or export `KUBECONFIG` and
+  `https_proxy` / `HTTPS_PROXY` in the shell first. The script preflights the cluster and
+  prints the kubeconfig, proxy and kubectl error it saw when it cannot connect.
 ## PCAI with self-signed certificate
 
 When adding Open WebUI as an additional Framework in an AI Essentials
@@ -263,7 +268,13 @@ What the script does:
   `open-webui`; override with `--namespace` or `OPENWEBUI_NAMESPACE`);
 - uses TLS verification by default. On a self-signed cluster pass
   `KEYCLOAK_CA_CERT=/path/to/ca.crt` (or set `KEYCLOAK_INSECURE=1` to opt into
-  `-k` for one run).
+  `-k` for one run);
+- accepts `--kubeconfig <path>` and `--proxy <url>` (or respects exported
+  `KUBECONFIG` / `https_proxy` / `HTTPS_PROXY` / `ALL_PROXY`) and preflights
+  cluster reachability before changing anything. A shell helper that passes
+  `--kubeconfig` / sets a proxy only for its own call (e.g. a fish `k` function)
+  does not configure this script's plain `kubectl`/`curl` — export the variables
+  or pass the flags.
 
 Without `--create-secret` the script prints the `clientSecret` value; either
 copy it into `sso.oidc.clientSecret` (stored in the PCAI values — not

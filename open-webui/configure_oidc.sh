@@ -9,7 +9,8 @@
 #   sso.oidc.clientSecret                                             (alternative)
 #
 # Usage:
-#   ./configure_oidc.sh [--create-secret] [--namespace <ns>] [--endpoint <host>] [--help]
+#   ./configure_oidc.sh [--create-secret] [--namespace <ns>] [--endpoint <host>]
+#                       [--kubeconfig <path>] [--proxy <url>] [--help]
 #
 # Options / environment:
 #   --create-secret     create or update the Kubernetes Secret
@@ -24,6 +25,21 @@
 #                       registered callback is https://<endpoint>/oauth/oidc/callback.
 #                       Use this when deploying alongside other Open WebUI releases.
 #   OPENWEBUI_ENDPOINT  same as --endpoint (env fallback).
+#   --kubeconfig <path> kubeconfig file for the cluster; exported as KUBECONFIG
+#                       for the kubectl calls this script makes. Defaults to an
+#                       already-exported $KUBECONFIG (or ~/.kube/config).
+#   --proxy <url>       proxy URL used for BOTH kubectl and curl (exported as
+#                       https_proxy/HTTPS_PROXY/all_proxy/ALL_PROXY), e.g.
+#                       socks5://127.0.0.1:1080 for an SSH socks tunnel.
+#                       Defaults to the already-exported https_proxy/HTTPS_PROXY
+#                       (and ALL_PROXY). Needed when the API server/Keycloak are
+#                       only reachable through a tunnel.
+#
+# NOTE: shell helpers such as a fish 'k' function that pass --kubeconfig and set
+# https_proxy per call do NOT configure a script that spawns plain kubectl/curl.
+# Either export KUBECONFIG and https_proxy in this shell, or pass
+# --kubeconfig/--proxy (or run: env KUBECONFIG=... https_proxy=... ./configure_oidc.sh).
+# The script preflights cluster reachability and prints the kubeconfig/proxy it saw.
 #   KEYCLOAK_CA_CERT    path to a CA bundle used to verify keycloak.<domain>.
 #                       By default TLS verification is ON.
 #   KEYCLOAK_INSECURE=1 explicit opt-in to curl -k (self-signed clusters without
@@ -42,6 +58,8 @@ SECRET_NAME="open-webui-oidc"
 SECRET_KEY="client-secret"
 NAMESPACE="${OPENWEBUI_NAMESPACE:-open-webui}"
 CREATE_SECRET=0
+KUBECONFIG_OPT="${OPENWEBUI_KUBECONFIG:-}"
+PROXY_URL="${OPENWEBUI_PROXY:-}"
 
 usage() {
   sed -n '2,/^set -euo pipefail/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'
@@ -58,6 +76,14 @@ while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || { echo "error: --endpoint needs a value" >&2; exit 2; }
     ENDPOINT="$2"; shift 2 ;;
   --endpoint=*) ENDPOINT="${1#--endpoint=}"; shift ;;
+    --kubeconfig)
+      [ "$#" -ge 2 ] || { echo "error: --kubeconfig needs a value" >&2; exit 2; }
+      KUBECONFIG_OPT="$2"; shift 2 ;;
+    --kubeconfig=*) KUBECONFIG_OPT="${1#--kubeconfig=}"; shift ;;
+    --proxy)
+      [ "$#" -ge 2 ] || { echo "error: --proxy needs a value" >&2; exit 2; }
+      PROXY_URL="$2"; shift 2 ;;
+    --proxy=*) PROXY_URL="${1#--proxy=}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
@@ -79,9 +105,41 @@ elif [ -n "${KEYCLOAK_CA_CERT:-}" ]; then
   CURL_TLS="--cacert $KEYCLOAK_CA_CERT"
 fi
 
-# Domain name for the AIE environment
-DOMAIN_NAME=$(kubectl get cm ezapp-manager-parameters -n ezapp-system -o jsonpath='{.data.DOMAIN_NAME}')
-[ -n "$DOMAIN_NAME" ] || { echo "error: could not read DOMAIN_NAME from cm/ezapp-manager-parameters in ezapp-system" >&2; exit 1; }
+# --- kubectl/curl transport: kubeconfig + proxy ------------------------------
+if [ -n "$KUBECONFIG_OPT" ]; then
+  [ -r "$KUBECONFIG_OPT" ] || { echo "error: --kubeconfig is not readable: $KUBECONFIG_OPT" >&2; exit 1; }
+  export KUBECONFIG="$KUBECONFIG_OPT"
+fi
+if [ -n "$PROXY_URL" ]; then
+  export https_proxy="$PROXY_URL" HTTPS_PROXY="$PROXY_URL" all_proxy="$PROXY_URL" ALL_PROXY="$PROXY_URL"
+fi
+KUBECTL_BIN="${KUBECTL:-kubectl}"
+
+# Preflight: fail early with something actionable when kubectl cannot reach the
+# cluster (e.g. a socks proxy or kubeconfig was only set for a shell helper).
+PREFLIGHT_ERR="$(mktemp)"
+if ! DOMAIN_NAME="$("$KUBECTL_BIN" get cm ezapp-manager-parameters -n ezapp-system -o jsonpath='{.data.DOMAIN_NAME}' 2>"$PREFLIGHT_ERR")" || [ -z "$DOMAIN_NAME" ]; then
+  {
+    echo "error: could not reach the cluster / read cm/ezapp-manager-parameters in ezapp-system."
+    echo "  kubectl:    $KUBECTL_BIN"
+    echo "  kubeconfig: ${KUBECONFIG:-$HOME/.kube/config (default)}"
+    if [ -n "${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+      echo "  proxy:      https_proxy=${https_proxy:-} HTTPS_PROXY=${HTTPS_PROXY:-} all_proxy=${all_proxy:-}"
+    else
+      echo "  proxy:      NONE - if the API server (e.g. 192.168.50.10:6443) is only reachable through an SSH tunnel, set one."
+    fi
+    echo "  kubectl:    $(tr '\n' ' ' < "$PREFLIGHT_ERR" | cut -c1-300)"
+    echo
+    echo "  A shell helper (e.g. fish k) that passes --kubeconfig and sets https_proxy per call does"
+    echo "  not configure this script plain kubectl/curl. Pass --kubeconfig/--proxy, or export them:"
+    echo "    ./configure_oidc.sh --kubeconfig \$HOME/SSH/G2/g2_kubeconfig.yaml --proxy socks5://127.0.0.1:1080 \\"
+    echo "        --namespace <ns> --endpoint <host> --create-secret"
+    echo "    # or: set -gx KUBECONFIG \$HOME/SSH/G2/g2_kubeconfig.yaml; set -gx https_proxy socks5://127.0.0.1:1080"
+  } >&2
+  rm -f "$PREFLIGHT_ERR"
+  exit 1
+fi
+rm -f "$PREFLIGHT_ERR"
 ENDPOINT="${ENDPOINT:-$DEFAULT_ENDPOINT_NAME}"
 ENDPOINT="${ENDPOINT#https://}"
 ENDPOINT="${ENDPOINT#http://}"
@@ -103,7 +161,7 @@ CLIENT_JSON="$TMPDIR/client.json"
 CLIENT_NEW="$TMPDIR/client-new.json"
 
 # Get the admin password from the Keycloak admin-pass Secret (never echo it).
-KEYCLOAK_ADMIN_PASSWORD=$(kubectl get secrets admin-pass -n keycloak -o jsonpath='{.data.password}' | base64 -d)
+KEYCLOAK_ADMIN_PASSWORD=$("$KUBECTL_BIN" get secrets admin-pass -n keycloak -o jsonpath='{.data.password}' | base64 -d)
 [ -n "$KEYCLOAK_ADMIN_PASSWORD" ] || { echo "error: could not read password from secret/keycloak/admin-pass" >&2; exit 1; }
 
 # Get an admin access token. The password is URL-encoded and sent on stdin so it
@@ -147,9 +205,9 @@ fi
 if [ "$CREATE_SECRET" = "1" ]; then
   # Write the secret to a private file so it is not passed on the kubectl argv.
   printf '%s' "$CLIENT_SECRET" > "$TMPDIR/client-secret"
-  kubectl create secret generic "$SECRET_NAME" -n "$NAMESPACE" \
+  "$KUBECTL_BIN" create secret generic "$SECRET_NAME" -n "$NAMESPACE" \
     --from-file="$SECRET_KEY=$TMPDIR/client-secret" \
-    --dry-run=client -o yaml | kubectl apply -f -
+    --dry-run=client -o yaml | "$KUBECTL_BIN" apply -f -
   echo
   echo "Stored the client secret in Secret $NAMESPACE/$SECRET_NAME (key: $SECRET_KEY)."
 else
