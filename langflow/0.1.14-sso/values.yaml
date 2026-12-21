@@ -1,0 +1,338 @@
+# ── PCAI / EzUA platform ────────────────────────────────────────────────────
+ezua:
+  # Substituted by PCAI Import Framework; set explicitly with plain helm.
+  domainName: "${DOMAIN_NAME}"
+  virtualService:
+    endpoint: "langflow.${DOMAIN_NAME}"
+    istioGateway: "istio-system/ezaf-gateway"
+    # Front-facing Service of this chart (== fullnameOverride), port 8080.
+    targetService: "langflow-service"
+    targetPort: 8080
+  # Opt-in machine door: a second hostname routed to /api/ only, never behind
+  # oauth2-proxy. No SSO; Langflow API keys only. Off by default.
+  mcpVirtualService:
+    enabled: false
+    endpoint: "langflow-mcp.${DOMAIN_NAME}"
+    timeout: 300s
+  # Istio CUSTOM policy -> oauth2-proxy (platform SSO gate) on the whole host.
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+  selfSignedCert: false
+
+imagePullSecrets: []
+
+nameOverride: "langflow-service"
+fullnameOverride: "langflow-service"
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+ingress:
+  enabled: false
+  annotations: {}
+  hosts:
+    - host: chart-example.local
+      paths: []
+  tls: []
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  allowPrivilegeEscalation: false
+  runAsGroup: 1000
+
+podSecurityContext:
+  fsGroup: 1000
+  runAsUser: 1000
+  runAsNonRoot: true
+  runAsGroup: 1000
+
+# ── Langflow ────────────────────────────────────────────────────────────────
+langflow:
+  global:
+    image:
+      tag: "1.14.1"
+
+  # Backend pod annotations. The StatefulSet reads langflow.podAnnotations.
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9090"
+    prometheus.io/path: "/metrics"
+
+  backend:
+    replicaCount: 1
+    service:
+      type: ClusterIP
+      port: 7860
+    backendOnly: true
+    numWorkers: 1
+    image:
+      # Stock Langflow image; SSO is loaded from ConfigMaps at runtime.
+      repository: langflowai/langflow
+      imagePullPolicy: Always
+      tag: "1.14.1"
+    resources:
+      requests:
+        cpu: 4
+        memory: 10Gi
+      limits:
+        cpu: 6
+        memory: 30Gi
+    probe:
+      failureThreshold: 60
+      periodSeconds: 30
+      timeoutSeconds: 10
+      initialDelaySeconds: 30
+
+    # Keycloak SSO plugin (files/sso/pcai_keycloak). The StatefulSet renders
+    # PYTHONPATH / LANGFLOW_CONFIG_DIR / OIDC_* from this block.
+    # enabled: false leaves the plugin unloaded (local accounts + gateway gate).
+    oidc:
+      enabled: true
+      realm: "UA"                     # Keycloak realm (case-sensitive)
+      keycloakService: "keycloak"     # in-cluster Service name for JWKS fetch
+      keycloakNamespace: "keycloak"
+      providerName: "keycloak"        # stored as sso_user_profile.sso_provider
+      # REQUIRED and always verified: the token's `azp` when present, else `aud`.
+      # PCAI's oauth2-proxy forwards a Keycloak ID token with aud=azp="ua"
+      # (the shared platform clientID); use this deployment's client id if it
+      # has one. Rendering and plugin startup fail if this is empty.
+      audience: "ua"
+      usernameClaim: ""               # default: preferred_username
+      emailClaim: ""                  # default: email
+      # First-time SSO users. Default: created inactive (pending admin activation).
+      jit:
+        autoActivate: false
+        # When autoActivate=true: only members of these groups auto-activate.
+        # Empty = fall back to the token's email_verified=true claim (the plugin
+        # logs a startup WARNING for that weaker, email-only policy).
+        # The forwarded ID token carries `groups` only if the realm emits a
+        # group mapper; an absent claim leaves the user pending (fail closed).
+        allowedGroups: []
+        groupsClaim: "groups"         # ID tokens have no realm_access roles
+
+    env:
+      - name: LANGFLOW_PORT
+        value: "7860"
+      - name: LANGFLOW_ALEMBIC_LOG_FILE
+        value: "/app/db/alembic.log"
+      - name: LANGFLOW_UPDATE_STARTER_PROJECTS
+        value: "false"
+      - name: DO_NOT_TRACK
+        value: "true"
+      # Langflow blocks URLs that resolve to private IPs (all PCAI endpoints);
+      # allow the platform domain and in-cluster Services.
+      - name: LANGFLOW_SSRF_ALLOWED_HOSTS
+        value: "*.${DOMAIN_NAME},*.svc.cluster.local"
+      - name: LANGFLOW_PROMETHEUS_ENABLED
+        value: "true"
+
+      # Authentication. LANGFLOW_AUTO_LOGIN must stay false.
+      # LANGFLOW_SUPERUSER_PASSWORD and LANGFLOW_SECRET_KEY come from the
+      # langflow-auth Secret; never put them in values.
+      - name: LANGFLOW_AUTO_LOGIN
+        value: "false"
+      - name: LANGFLOW_SKIP_AUTH_AUTO_LOGIN
+        value: "false"
+      - name: LANGFLOW_NEW_USER_IS_ACTIVE
+        value: "false"
+      - name: LANGFLOW_ENABLE_SIGNUP
+        value: "false"
+      - name: LANGFLOW_SUPERUSER
+        value: "admin"
+      - name: LANGFLOW_SUPERUSER_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: langflow-auth
+            key: superuser-password
+      - name: LANGFLOW_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: langflow-auth
+            key: secret-key
+      - name: NVIDIA_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: langflow-auth
+            key: nvidia-api-key
+
+      # Platform CA bundle (merged public roots + cluster CA). SSL_CERT_FILE
+      # replaces the default store, so a CA-only file would break public HTTPS.
+      - name: SSL_CERT_FILE
+        value: /etc/ssl/certs/ezaf-ca-bundle.crt
+      - name: REQUESTS_CA_BUNDLE
+        value: /etc/ssl/certs/ezaf-ca-bundle.crt
+      - name: NODE_EXTRA_CA_CERTS
+        value: /etc/ssl/certs/ezaf-ca-bundle.crt
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+    securityContext:
+      capabilities:
+        drop:
+          - ALL
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 1000
+      allowPrivilegeEscalation: false
+      runAsGroup: 1000
+
+    podSecurityContext:
+      fsGroup: 1000
+      runAsUser: 1000
+      runAsNonRoot: true
+      runAsGroup: 1000
+
+    externalDatabase:
+      enabled: true
+      driver:
+        value: "postgresql"
+      host:
+        value: "langflow-ide-postgresql-service"
+      port:
+        value: "5432"
+      database:
+        value: "langflow-db"
+      user:
+        value: "langflow"
+      # Same Secret as postgresql.auth.existingSecret below.
+      password:
+        valueFrom:
+          secretKeyRef:
+            key: "password"
+            name: "langflow-postgres-auth"
+
+    volumes:
+      - name: flows
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
+      - name: data
+        emptyDir: {}
+      - name: db
+        emptyDir: {}
+      - name: sso-plugin
+        configMap:
+          name: langflow-service-sso-plugin
+      - name: lfx-config
+        configMap:
+          name: langflow-service-lfx-config
+      - name: ezaf-root-ca
+        configMap:
+          name: ezaf-root-ca
+          defaultMode: 420
+          items:
+            - key: ezaf-root-ca.crt
+              path: ezaf-ca-bundle.crt
+
+    volumeMounts:
+      - name: flows
+        mountPath: /app/flows
+        readOnly: false
+      - name: tmp
+        mountPath: /tmp
+        readOnly: false
+      - name: data
+        mountPath: /app/data
+        readOnly: false
+      - name: db
+        mountPath: /app/db
+        readOnly: false
+      - name: sso-plugin
+        mountPath: /opt/langflow-sso/pcai_keycloak
+        readOnly: true
+      - name: lfx-config
+        mountPath: /app/data/lfx.toml
+        subPath: lfx.toml
+        readOnly: true
+      - name: ezaf-root-ca
+        mountPath: /etc/ssl/certs/ezaf-ca-bundle.crt
+        subPath: ezaf-ca-bundle.crt
+        readOnly: true
+
+    sqlite:
+      enabled: false
+      volume:
+        size: "1Gi"
+        existingStorageClassName: "default"
+        storageClass: {}
+
+  frontend:
+    enabled: true
+    replicaCount: 1
+    service:
+      type: ClusterIP
+      port: 8080
+    image:
+      repository: langflowai/langflow-frontend
+      imagePullPolicy: Always
+      tag: "1.14.1"
+    resources:
+      requests:
+        cpu: 1
+        memory: 512Mi
+      limits:
+        cpu: 2
+        memory: 4Gi
+    probe:
+      failureThreshold: 3
+      periodSeconds: 10
+      timeoutSeconds: 5
+      initialDelaySeconds: 5
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    podAnnotations:
+      sidecar.istio.io/inject: "false"
+    # Upload cap in MB -> LANGFLOW_MAX_FILE_SIZE_UPLOAD (nginx client_max_body_size).
+    maxFileSizeUpload: 500
+    env: []
+
+# ── Langfuse tracing (optional) ─────────────────────────────────────────────
+# Requires the langfuse-credentials Secret in this namespace when enabled.
+langfuse:
+  enabled: false
+  baseUrl: ""
+  secretName: "langfuse-credentials"
+  publicKeyKey: "public-key"
+  secretKeyKey: "secret-key"
+
+# ── Corporate proxy (optional) ──────────────────────────────────────────────
+# noProxy must cover in-cluster traffic (Keycloak JWKS, Langfuse, MCP servers).
+proxy:
+  enabled: false
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: ".cluster.local,.svc,.svc.cluster.local,localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
+secretProvider:
+  enabled: false
+
+# ── Bundled PostgreSQL ──────────────────────────────────────────────────────
+# No password in values: create Secret langflow-postgres-auth first (see README).
+postgresql:
+  enabled: true
+  fullnameOverride: "langflow-ide-postgresql-service"
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/postgresql
+    tag: 16.4.0-debian-12-r14
+  auth:
+    username: "langflow"
+    database: "langflow-db"
+    existingSecret: "langflow-postgres-auth"
+    secretKeys:
+      adminPasswordKey: "postgres-password"
+      userPasswordKey: "password"

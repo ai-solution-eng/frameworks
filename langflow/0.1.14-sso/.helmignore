@@ -1,0 +1,34 @@
+# Patterns to ignore when building packages.
+# This supports shell glob matching, relative path matching, and
+# negation (prefixed with !). Only one pattern per line.
+.DS_Store
+# Common VCS dirs
+.git/
+.gitignore
+.bzr/
+.bzrignore
+.hg/
+.hgignore
+.svn/
+# Common backup files
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+# Various IDEs
+.project
+.idea/
+*.tmproj
+.vscode/
+# ── 0.1.14 packaging hygiene ─────────────────────────────────────────────────
+# Never ship these inside the chart archive:
+*.tgz
+*.tar.gz
+# Python/tooling caches from local checks must not reach the ConfigMap or package.
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+# Docs live in the repo, not in the package PCAI imports.
+README.md

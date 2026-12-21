@@ -1,22 +1,37 @@
-# Langflow
+# Langflow (HPE Private Cloud AI)
 
-## PCAI with Self-signed Certificate
+PCAI packaging of [Langflow](https://github.com/langflow-ai/langflow). The current chart is
+**`0.1.14-sso/`** (chart `0.1.14`, Langflow `1.14.1`): stock `langflowai/langflow:1.14.1` and
+`langflowai/langflow-frontend:1.14.1` images, external/bundled PostgreSQL, Keycloak SSO loaded
+at runtime from a ConfigMap (`files/sso/pcai_keycloak`, no custom image), platform CA trust,
+optional corporate proxy, optional Langfuse tracing and an opt-in MCP/API-key machine door.
 
-When adding Langflow as an additional Framework in a AI Essentials environment that uses self-signed certificates additional steps are required in order to interact with other frameworks within AIE seamlessly, for example models deployed via MLIS.
+| What | Where |
+|---|---|
+| Install, values, prerequisites, SSO/JIT runbook, upgrade steps | [`0.1.14-sso/README.md`](0.1.14-sso/README.md) |
+| Porting history, 1.13.0 → 1.14.1 compatibility evidence, security decisions | [`porting.md`](porting.md) |
+| Packaged chart for PCAI Import Framework | `langflow-ide-0.1.14.tgz` |
+| Logo | `logo.png` |
 
-### Edit trust bundle resource
+Older chart folders and tarballs (`0.1.1`–`0.1.5`, `0.1.10-sso`, `0.1.13-sso`, `1.10.0`) were
+removed in 0.1.14; they remain in git history. The old `Dockerfile` (a 1.5.1 + weaviate custom
+image) is gone too — the current chart needs no custom image.
 
-This step is required only once per cluster! If you have imported additional frameworks before this might have been done already.
+## PCAI cluster prerequisites
 
-Ensure the useDefaultCAs: true flag is added to the spec: section of your bundle. This collects all standard public CAs and cluster custom CAs into a single configmap.
+### Trust bundle (`ezaf-root-ca`)
 
-Run the following command in order to edit the trust bundle
-```
+Langflow reaches platform endpoints (models via MLIS, MCP servers, Keycloak) over HTTPS
+signed by the cluster CA. The chart mounts the merged `ezaf-root-ca` ConfigMap as a single
+file (`/etc/ssl/certs/ezaf-ca-bundle.crt`) and points `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`
+and `NODE_EXTRA_CA_CERTS` at it. If your cluster uses self-signed certificates and the bundle
+has not been configured yet (once per cluster), confirm `useDefaultCAs: true` is set:
+
+```bash
 kubectl edit bundle ezaf-root-ca
 ```
-Add the following section:
 
-```
+```yaml
 spec:
   sources:
   - useDefaultCAs: true
@@ -28,79 +43,14 @@ spec:
       key: ezaf-root-ca.crt
 ```
 
+`useDefaultCAs: true` is required so the bundle contains public roots as well as the cluster
+CA; `SSL_CERT_FILE` replaces the default store rather than extending it, so a CA-only file
+breaks outbound public HTTPS. The existing CA-bundle mount replaces the old "copy
+ca-certificates.crt and override the whole `/etc/ssl/certs` directory" recipe (which broke on
+the UBI 10 backend image).
 
-Note: By default, useDefaultCAs is often not set. Once you edit the bundle, the ezaf-root-ca configmap is automatically updated in every namespace.
+### Secrets
 
-### Edit values file of Langflow
-
-You will want to edit the **backend** section and
-* add the volume
-```
-  - configMap:
-      defaultMode: 420
-      items:
-      - key: ezaf-root-ca.crt
-        path: ca-certificates.crt
-      name: ezaf-root-ca
-    name: ezaf-root-ca
-```
-
-* add the volume mount
-```
-    - mountPath: /etc/ssl/certs/ca-certificates.crt
-      name: ezaf-root-ca
-      readOnly: true
-      subPath: ca-certificates.crt
-```
-
-* add the environment variables
-```
-    - name: REQUESTS_CA_BUNDLE
-      value: /etc/ssl/certs/ca-certificates.crt
-    - name: SSL_CERT_FILE
-      value: /etc/ssl/certs/ca-certificates.crt
-```
-
-## Langflow Startup Fix
-
-### Context
-
-During startup, Langflow attempts to retrieve the list of available NVIDIA models from `integrate.api.nvidia.com`.
-
-In restricted enterprise environments, the Kubernetes cluster may not have a direct route to external domains. When this happens, the request to the NVIDIA endpoint can hang indefinitely, preventing Langflow from completing the startup process.
-
-### Change Applied
-
-To mitigate this behavior and allow Langflow to start successfully in restricted environments, a small configuration change was applied.
-
-The only modification made was adding a set of environment variables to the deployment configuration to reduce external calls and unnecessary initialization during startup.
-
-### Configuration
-
-```yaml
-- name: LANGFLOW_SKIP_AUTH_AUTO_LOGIN
-  value: "true"
-- name: LANGFLOW_LAZY_LOAD_COMPONENTS
-  value: "true"
-- name: DO_NOT_TRACK
-  value: "true"
-```
-
-### Purpose of the Change
-
-These settings help Langflow start faster and avoid optional initialization steps that may require external connectivity.
-
-- **LANGFLOW_SKIP_AUTH_AUTO_LOGIN**  
-  Prevents automatic authentication initialization during startup.
-
-- **LANGFLOW_LAZY_LOAD_COMPONENTS**  
-  Loads components only when they are needed instead of loading all of them during startup.
-
-- **DO_NOT_TRACK**  
-  Disables telemetry calls.
-
-### Expected Result
-
-With these variables configured, Langflow should complete the startup process without waiting for external services.
-
-Once the pod starts successfully, Langflow should become available at the configured endpoint.
+The chart creates no Secrets; see [`0.1.14-sso/README.md`](0.1.14-sso/README.md#prerequisites-the-chart-does-not-create)
+for `langflow-auth` (superuser password, Fernet `secret-key`, `nvidia-api-key`),
+`langflow-postgres-auth` (bundled PostgreSQL) and the optional `langfuse-credentials`.

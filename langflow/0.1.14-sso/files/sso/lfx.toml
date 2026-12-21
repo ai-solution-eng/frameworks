@@ -1,0 +1,6 @@
+# Langflow / lfx pluggable-service registration.
+# Discovered from $LANGFLOW_CONFIG_DIR/lfx.toml at startup. The mapped class
+# replaces the built-in auth_service factory (config files take precedence over
+# decorators and entry points in lfx.services.manager.ServiceManager).
+[services]
+auth_service = "pcai_keycloak.auth:KeycloakAuthService"
