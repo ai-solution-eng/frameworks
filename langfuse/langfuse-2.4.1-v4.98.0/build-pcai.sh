@@ -115,6 +115,36 @@ PY
   echo "    patched"
 fi
 
+# ================================================================
+# Patch 3: render the SeaweedFS SFTP Secret only when SFTP is enabled.
+#   Upstream guards templates/sftp/sftp-secret.yaml with
+#   'or .Values.sftp.enabled .Values.allInOne.enabled', so the Secret - which
+#   embeds a static upstream demo SSH host key - is rendered in all-in-one mode
+#   even though the SFTP Deployment/Service are not (sftp.enabled=false).
+#   Guard it on sftp.enabled only; SFTP stays off by default and the demo key
+#   is never deployed. If you enable SFTP, replace that key.
+# ================================================================
+echo "==> patching $SW_TGZ (sftp-secret only when sftp.enabled)"
+tar xzf "$SW_TGZ" -C "$WORK"
+S="$WORK/seaweedfs/templates/sftp/sftp-secret.yaml"
+
+if grep -q 'or .Values.sftp.enabled .Values.allInOne.enabled' "$S"; then
+  python3 - "$S" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '{{- if or .Values.sftp.enabled .Values.allInOne.enabled }}'
+new = '{{- if .Values.sftp.enabled }}'
+if s.count(old) != 1:
+    sys.exit("ERROR: sftp-secret guard matched %d times (expected 1)" % s.count(old))
+open(p, "w").write(s.replace(old, new))
+PY
+  ( cd "$WORK" && tar czf "$CHART_DIR/$SW_TGZ" seaweedfs )
+  echo "    patched"
+else
+  echo "    nothing to patch (already patched, or chart changed - verify!)"
+fi
+
 echo "==> helm package"
 OUT="$(mktemp -d)"
 helm package . -d "$OUT" >/dev/null
@@ -150,3 +180,9 @@ else
   echo "    FAILED - bucket hook is not opted out of Istio sidecar injection" >&2
   exit 1
 fi
+SFTP="$(tar tzf "$FINAL" | grep -m1 "/charts/seaweedfs/templates/sftp/sftp-secret.yaml$" || true)"
+if [ -n "$SFTP" ] && tar xzOf "$FINAL" "$SFTP" | grep -q 'or .Values.sftp.enabled .Values.allInOne.enabled'; then
+  echo "    FAILED - sftp-secret guard not patched" >&2
+  exit 1
+fi
+echo "    OK - SFTP secret only renders when sftp.enabled"

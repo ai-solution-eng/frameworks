@@ -207,21 +207,28 @@ correctly. The Postgres sub-chart remains at 1.6.3, so this carries over unchang
 
 ### 2.10 SeaweedFS build patches and packaging
 
-The bundled SeaweedFS sub-chart (4.23.0, unchanged) needs two patches on PCAI:
+The bundled SeaweedFS sub-chart (4.23.0, upstream template source) needs three patches on PCAI:
 
 1. **`fromToml` compatibility:** PCAI's Helm cannot parse `fromToml` in a template that
    never executes. The call is replaced with `dict()`; behaviour is unchanged because
    `global.seaweedfs.enableSecurity` defaults to false.
 2. **Bucket-hook sidecar opt-out:** the hook Pod template gets
    `sidecar.istio.io/inject: "false"`, since the sub-chart exposes no value for it.
+3. **SFTP Secret only when SFTP is enabled:** upstream guards `templates/sftp/sftp-secret.yaml`
+   with `or .Values.sftp.enabled .Values.allInOne.enabled`. In all-in-one mode (the PCAI
+   default) that renders a Secret carrying a static upstream demo SSH host key even though
+   the SFTP Deployment/Service are not rendered (`sftp.enabled: false`). The guard is
+   narrowed to `.Values.sftp.enabled`, so the demo key is never deployed. **Residual:** the
+   demo key literal still exists in the vendored template inside the tarball; replace it
+   (or point `sftp.sshPrivateKey` at a real key Secret) before ever enabling SFTP.
 
-`build-pcai.sh` runs `helm dependency build`, re-applies both patches to
-`charts/seaweedfs-4.23.0.tgz`, packages, and verifies both markers in the final tarball.
+`build-pcai.sh` runs `helm dependency build`, re-applies all three patches to
+`charts/seaweedfs-4.23.0.tgz`, packages, and verifies all three markers in the final tarball.
 The dependency versions are unchanged from 2.2.4 (postgres 1.6.3, valkey 0.9.4, seaweedfs
 4.23.0), so the already-patched 4.23.0 sub-chart and Chart.lock from the 2.2.4 package were
-reused for the offline build; the two patch anchors were verified against a reconstructed
-upstream 4.23.0 source tree and the patched output is byte-identical to the reused
-sub-chart. Re-run `build-pcai.sh` on a host with chart-repo network access whenever the
+reused for the offline build; the first two patch anchors were verified against a
+reconstructed upstream 4.23.0 source tree and their patched output is byte-identical, and
+the third patch (SFTP guard) was applied to the packaged sub-chart in the tarball. Re-run `build-pcai.sh` on a host with chart-repo network access whenever the
 SeaweedFS sub-chart version changes.
 
 ### 2.11 Upgrading from 2.2.4-pcai.11 / app 4.75.0 to 2.4.1-pcai.1 / app 4.98.0

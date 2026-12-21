@@ -17,8 +17,11 @@ Triage of all 195 findings (evidence reports in the wave workspace; not committe
 - **20 critical `AEGIS-SECRET-003` "private key block" findings: all false positives.** Every
   hit is a comment, README snippet, CRD OpenAPI description, or Kafka `NOTES.txt` help text
   with a PEM header and `...`/`<private-key>` placeholder. No private key body exists in
-  the tree. The 5 AEGIS remediation "drafts" were boilerplate on those comment/CRD lines and
-  were not applied.
+  the scanned source tree. The only key material anywhere in the deliverables is a static
+  upstream *demo* SSH host key inside the vendored SeaweedFS sub-chart shipped in the
+  Langfuse tarball; the PCAI build patches its Secret template so it renders only when
+  `sftp.enabled=true` (SFTP is off), so it is never deployed — see §6. The 5 AEGIS
+  remediation "drafts" were boilerplate on those comment/CRD lines and were not applied.
 - **171 secret findings** (163 unique file:line): 18 real/hardcoded deployment credentials
   (4 credential sets: Supabase HS256 JWT triad + S3 keys, OpenStreetMap MinIO root pair,
   Dify PCAI overlay S3 pair, Supabase S3 pair), 27 known-public upstream demo defaults,
@@ -145,7 +148,8 @@ surfaces with optional whole-host gates (default off).
   `harbor-core-credentials` by default, or generated), internal DB password and
   `secretKey` generated/persisted or existing Secrets. The previous 1.17.0 dir/tarball
   (which carried `Harbor12345` and other upstream demo defaults) was removed from the
-  branch; it remains in git history.
+  branch; it remains in git history. Harbor uses its own `db_auth` login and has no
+  platform SSO/OIDC gate — see §6.
 - **MinIO**: root credentials generated/persisted (or existing Secret); console gated.
 - **pgAdmin4**: hardcoded admin email/password removed (random 24-char persisted or
   existing Secret); added the missing `ezua` block and gate.
@@ -162,8 +166,9 @@ surfaces with optional whole-host gates (default off).
 - **Appsmith**: DB/Redis passwords and keys generated/persisted or existing Secrets;
   signup disabled.
 - **Argo CD**: stray undeclared `charts/grafana-agent` removed (it rendered a privileged
-  DaemonSet/ClusterRole by default and broke lint); admin/OIDC/RBAC guidance + optional
-  gate snippet documented; no gate by default (API/CLI clients).
+  DaemonSet/ClusterRole by default and broke lint); `Chart.yaml` version aligned to the
+  already-packaged 7.8.28 (was 7.8.26); admin/OIDC/RBAC guidance + optional gate snippet
+  documented; no gate by default (API/CLI clients).
 - **Flowise**: DB/Redis `flowise` passwords replaced with generated/persisted Secrets;
   encryption key generated when empty; external Redis Secret template added.
 - **Headlamp / Arize Phoenix / OpenLit / Oracle**: selector + carve-out fixes; Phoenix
@@ -205,15 +210,22 @@ Treat everything below as compromised; the repositories keep the old values in g
 | Langfuse | first admin account, salt/encryption/NextAuth secrets, DB/Redis/ClickHouse passwords, public/secret API keys |
 | Langflow | secret key, superuser password, PostgreSQL password, NVIDIA key, Keycloak client secret, API keys |
 | Argilla | owner password/API key, JWT signing key, Keycloak client secret |
+| Arize Phoenix | bundled PostgreSQL password (`postgres` upstream default) and the old `super_secret_password` if ever deployed with it |
 
 ## 5. Verification performed
 
 - `helm lint` and `helm template` (with `ezua.virtualService.endpoint` substituted) for
-  every new/modified chart source and rebuilt archive; all pass. Langfuse renders only
-  with the ClickHouse operator CRDs or `--set clickhouse.crdCheck=false`, by design.
+  every new/modified chart source and rebuilt archive. All pass except two by-design
+  cases: the Langfuse **source** directory has no vendored `charts/` (dependencies live in
+  the tarball; the tarball renders with the ClickHouse operator CRDs or
+  `--set clickhouse.crdCheck=false`), and **OpenStreetMap** default values fail the render
+  on purpose until MinIO root credentials are supplied (or `s3.provider: aws`).
 - Rendered AuthorizationPolicies were checked for `selector.matchLabels: {istio:
-  ingressgateway}`; rendered manifests were grepped for the old default credentials
-  (none remain; Dify's rendered ConfigMap still carries upstream *example comments*).
+  ingressgateway}`; rendered manifests and changed sources were grepped for the old
+  default credentials — none of the replaced defaults remain. Known-public upstream demo
+  defaults remain in Dify (documented) and in Arize Phoenix's bundled PostgreSQL
+  (`postgres` password; documented, now behind the SSO gate); Dify's rendered ConfigMap
+  still carries upstream *example comments*.
 - Langflow SSO and Argilla SSO were exercised with signed RS256 ID-token/access-token
   fixtures and negative cases (bad issuer/audience/azp/typ/exp/signature, service-account
   tokens, unknown kid); MediaMTX path/Range/XML/CSRF/body-limit tests; Supabase
@@ -237,6 +249,17 @@ Treat everything below as compromised; the repositories keep the old values in g
   races are closed by default for Open WebUI (generated admin), but Langfuse still lets
   the first signup claim the first account — claim it immediately or set
   `signUpDisabled` + bootstrap via `LANGFUSE_INIT_*`.
+- **No platform SSO gate (app auth only, by design for API/CLI surfaces):** Appsmith,
+  Argo CD, Flowise, Qdrant, Weaviate, Harbor (`db_auth`), MinIO's S3 API host, plus Open
+  WebUI and LiteLLM above. Their own login/API keys are the gate — keep them strong and
+  restrict network exposure.
+- **Arize Phoenix** bundled PostgreSQL keeps the upstream demo credentials (`postgres` /
+  `phoenix`); override them or use an external database, and rotate on existing installs.
+  The Phoenix admin password is generated (`phoenix-admin-password` Secret).
+- **Langfuse SeaweedFS demo SSH key:** the vendored sub-chart template still contains the
+  upstream demo private-key literal, but the PCAI build guards the Secret on
+  `sftp.enabled` so it is not rendered in the default (all-in-one, SFTP-off) deployment.
+  Replace the key before enabling SFTP.
 - **MediaMTX recordings UI** has gateway authentication only (no per-user/group ACL):
   any authenticated user can list/download/delete recordings, and direct in-cluster
   access to the pod bypasses the gateway. Deletes are audit-logged; add NetworkPolicy /
@@ -256,11 +279,17 @@ Treat everything below as compromised; the repositories keep the old values in g
   `postgresPassword`, sandbox/plugin keys) remain for component agreement; override them
   in any real deployment. **MongoDB 18.6.31** likewise keeps the upstream demo root
   password `password123` (outside this wave's credential scope); override/rotate it. Reference-only artifacts that were not hardened remain in the
-  tree (`authentik/authentik-2026.2.1.tgz`, `open-metadata/openmetadata-1.2.4.tgz`, old
-  Nemo copies) and in git history; do not import them. Harbor 1.17.0 was removed.
+  tree (`authentik/authentik-2026.2.1.tgz`, `open-metadata/openmetadata-1.2.4.tgz`,
+  `weaviate/weaviate-17.4.2.tar.gz` (anonymous access enabled), old Nemo copies) and in
+  git history; do not import them. Harbor 1.17.0 was removed.
 - **Argilla** users previously linked by `preferred_username` are not migrated to the
   new `(issuer, sub)`-bound accounts; reassign their items. Role sync needs a Keycloak
   client-roles mapper in the ID token.
+- **Pre-existing chart quirks left alone:** Harbor's default render includes an upstream
+  `test-harbor-ingress` Ingress alongside its VirtualService; MediaMTX's `.tar.gz` still
+  carries legacy `scripts/` (an RTSP `password` fallback and internal hostnames) minus the
+  removed credentials file (the `.tgz` is clean — prefer it); OpenStreetMap's
+  `tiler-imposm` Service selector does not match its StatefulSet.
 - **AEGIS re-scan** will still surface vendored upstream test fixtures, README/CRD
   examples and known-public defaults; those classes are documented in the triage report.
   No `.aegisignore` was added to hide them. Opengrep's 330 s timeout means the SAST rule
