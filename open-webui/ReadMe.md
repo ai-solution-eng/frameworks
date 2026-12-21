@@ -317,10 +317,16 @@ callback.
 
 **OIDC onboarding (recommended; keeps the generated bootstrap admin).** With the
 default `adminUser` the database already has an admin, so the first OIDC user
-is **not** promoted to admin: with `sso.enableSignup: true` they are created as
-`pending` (or mapped to `user`/`admin` if the `groups` claim matches
-`allowedRoles`/`adminRoles`) and approved by the bootstrap admin in
-*Settings → Users*. This is the safest path and avoids any auto-admin race.
+is **not** promoted to admin: with `sso.enableSignup: true` a new OIDC account
+is created `pending` when the token has no `groups` claim, or mapped to
+`user`/`admin` when the `groups` claim matches `allowedRoles`/`adminRoles` (with
+the shipped `allowedRoles: "*"` any token that carries a `groups` claim becomes
+an active `user` immediately). Approved by the bootstrap admin in
+*Settings → Users*. This keeps the admin bootstrap race-free, but note that
+**signup is reachable by any account that can complete the OIDC flow** — the
+platform oauth2-proxy admits any Keycloak realm account (including pending ones)
+— so gate it with Keycloak/oauth2-proxy group scoping and/or a narrower
+`allowedRoles`.
 
 **Choosing who gets in (role mapping).** The shipped defaults keep the PCAI
 groups strategy but avoid locking every SSO user out:
@@ -338,6 +344,19 @@ active `user`; tokens without a `groups` claim stay `pending` until approved.
   groups claim, set `enableRoleManagement: false`: new OIDC users then keep
   `DEFAULT_USER_ROLE` (`pending`) until approved. (Existing accounts keep
   their role.)
+- **Roles are recomputed on every OIDC login** while role management is on: a
+  user promoted to admin in *Settings → Users* is set back to `user` on their
+  next SSO login unless their token's `groups` claim matches `adminRoles` (a
+  token with no groups claim keeps the existing role). For durable OIDC admins
+  either put them in the Keycloak group mapped by `adminRoles`, or run with
+  `enableRoleManagement: false` and promote in the UI.
+- **Closing signup after onboarding:** `sso.enableSignup: false` (with the
+  default `sso.mergeAccountsByEmail: false`) stops *new* OIDC accounts from
+  being created; OIDC accounts that already logged in keep signing in (lookup
+  is by `(provider, sub)`). Admin-created local accounts are **not** linked to
+  OIDC automatically — linking an existing local account by email requires
+  `sso.mergeAccountsByEmail: true`, which trusts the IdP email (and would let a
+  matching email claim take over, including the bootstrap admin's); keep it off.
 
 **First-OIDC-login-becomes-admin bootstrap (only when you disable `adminUser`).**
 If `adminUser.enabled: false` and the database is empty, Open WebUI promotes the
