@@ -157,7 +157,13 @@ componentized deployment (see residuals).
 
 ### 4.3 Bundled PostgreSQL, credentials and migration ordering
 
-*   Bitnami `postgresql` 18.7.8 is vendored under `charts/`. `db.deployStandalone: true` (default)
+*   Bitnami `postgresql` 18.7.8 is vendored under `charts/`. Its subchart defaults to the
+    mutable `registry-1.docker.io/bitnami/postgresql:latest` tag; `values.yaml` pins the
+    multi-arch manifest-list digest `sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567`
+    (pushed 2026-12-12; amd64 `aa52ab47...`, arm64 `5b5c846d...`) through
+    `postgresql.image.digest`, which renders `repo@digest` and makes deployments and CVE
+    scans deterministic. Bump it deliberately and update this note and `SECURITY.md`.
+    `db.deployStandalone: true` (default)
     makes `serverEnv` override `database.writer.host` with `litellm-postgresql`, `dbname` with
     `postgresql.auth.database` and `passwordSecret` with `litellm-dbcredentials` (`username` /
     `password` keys), and points the subchart at the same Secret via `postgresql.auth.existingSecret`
@@ -342,11 +348,12 @@ the Bitnami `common.secrets.lookup` helpers.
     `assign-custom-scheduler-for-ezua-user-vendor-pods` policy actually matches only vendor-labelled
     pods (if it matches all pods in the namespace, the migration-Job stuck issue can still occur; the
     recovery script remains documented).
-2.  **Bundled Bitnami images default to `:latest`** (`bitnami/postgresql:latest`,
-    `bitnami/redis:latest`) because the vendored chart versions ship `tag: latest` in their values and
-    Bitnami no longer publishes per-version tags for these repos. The old chart had the same behaviour.
-    Operators on air-gapped/mirrored clusters should set `postgresql.image.*` / `redis.image.*`
-    (registry/tag/digest) as needed.
+2.  **Bundled Bitnami images ship `tag: latest`** in the vendored subcharts and Bitnami no
+    longer publishes per-version tags for these repos. PostgreSQL is now pinned by the multi-arch
+    digest `sha256:ba3a722c...` via `postgresql.image.digest` (see value comments); Redis is disabled
+    by default (`redis.enabled: false`) and would still resolve `bitnami/redis:latest` when enabled
+    -- pin `redis.image.digest` before turning it on. Operators on air-gapped/mirrored clusters
+    should set `postgresql.image.*` / `redis.image.*` (registry/tag/digest) as needed.
 3.  **SSO gate default off.** The old chart had no gate; enabling it by default would break external
     API-key clients and changes the security contract, so it is opt-in. The residual risk is that a
     default install exposes `/ui` and `/v1` on the VirtualService host protected only by the LiteLLM

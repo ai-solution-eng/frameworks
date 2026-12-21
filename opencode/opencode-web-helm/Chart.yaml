@@ -1,0 +1,10 @@
+apiVersion: v2
+appVersion: 1.17.13
+description: Multi-user opencode-web deployment with per-user PVC-backed workspaces
+keywords:
+- opencode
+- AI
+- coding-agent
+name: opencode-web-helm
+type: application
+version: 0.3.10

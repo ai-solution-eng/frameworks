@@ -52,7 +52,7 @@ websocket:
     # -- Redis image
     image:
       repository: redis
-      tag: 7.4.2-alpine3.21
+      tag: 7.4.12-alpine3.22
       pullPolicy: IfNotPresent
     # -- Redis command (overrides default)
     command: []

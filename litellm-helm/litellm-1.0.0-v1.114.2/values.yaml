@@ -57,6 +57,15 @@ db:
 postgresql:
   architecture: standalone
   fullnameOverride: litellm-postgresql
+  # Pin the bundled PostgreSQL image by the multi-arch manifest-list digest of
+  # registry-1.docker.io/bitnami/postgresql:latest pushed 2026-12-12
+  # (amd64 image sha256:aa52ab47..., arm64 image sha256:5b5c846d...).
+  # The vendored Bitnami subchart defaults to the mutable :latest tag; a digest
+  # makes the deployed bytes and every CVE scan deterministic on both arches.
+  # Bump deliberately and update SECURITY.md / porting.md with the new digest.
+  # The subchart renders repo@digest while a digest is set (tag is ignored).
+  image:
+    digest: "sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567"
   auth:
     username: litellm
     database: litellm

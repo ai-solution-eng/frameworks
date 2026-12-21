@@ -355,7 +355,7 @@ admin of the old chart should be kept or rotated before enabling the new bootstr
 | websocket.redis.enabled | bool | `true` | Enable deployment of the bundled Redis used by the `redis` websocket manager. Set to `false` when using an external Redis or when `websocket.manager` is empty (in-memory manager) |
 | websocket.redis.image.pullPolicy | string | `"IfNotPresent"` | Redis image pull policy |
 | websocket.redis.image.repository | string | `"redis"` | Redis image repository |
-| websocket.redis.image.tag | string | `"7.4.2-alpine3.21"` | Redis image tag |
+| websocket.redis.image.tag | string | `"7.4.12-alpine3.22"` | Redis image tag |
 | websocket.redis.labels | object | `{}` | Redis labels |
 | websocket.redis.podSecurityContext | object | `{}` | Redis pod security context |
 | websocket.redis.pods.annotations | object | `{}` | Redis pod annotations |
@@ -382,7 +382,7 @@ admin of the old chart should be kept or rotated before enabling the new bootstr
 | postgresql.existingSecret | string | `""` | Existing Secret holding the password under key `postgres-password`; when set no chart-managed Secret is created. |
 | postgresql.image.pullPolicy | string | `"IfNotPresent"` | PostgreSQL image pull policy |
 | postgresql.image.repository | string | `"postgres"` | PostgreSQL image repository |
-| postgresql.image.tag | string | `"16-alpine"` | PostgreSQL image tag |
+| postgresql.image.tag | string | `"16.16-alpine3.25"` | PostgreSQL image tag |
 | postgresql.labels | object | `{}` | PostgreSQL pod labels |
 | postgresql.nodeSelector | object | `{}` | PostgreSQL node selector |
 | postgresql.password | string | `""` | Database password. Leave empty to auto-generate into Secret `<fullname>-postgresql` (kept across upgrades); set only to adopt an existing database. |

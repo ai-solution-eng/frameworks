@@ -55,7 +55,9 @@ the 1.114 line and carries those fixes, with no database migrations over 1.114.1
     (`/favicon.ico`, `/litellm-asset-prefix`, `/_next`, `/ui`, root-level `*.txt`) to the UI Service,
     gateway data-plane prefixes to the gateway Service, everything else to the backend Service.
 *   **Bundled PostgreSQL** (Bitnami chart `18.7.8`, `litellm-postgresql`) is deployed by default and wired to
-    `database.writer.*`. Set `db.deployStandalone: false` to use an external database instead.
+    `database.writer.*`. The image is pinned by multi-arch digest
+    (`bitnami/postgresql@sha256:ba3a722c...`, the 2026-12-12 `latest` build) instead of the
+    subchart's mutable `:latest` tag. Set `db.deployStandalone: false` to use an external database instead.
 *   **Optional bundled Redis** (Bitnami chart `27.0.12`, `litellm-redis`), off by default. Enable
     `redis.enabled: true` for multiple replicas or shared rate-limit/spend state.
 *   **Generated secrets**: the master key (`litellm-masterkey`), the at-rest salt key (`litellm-salt-key`),

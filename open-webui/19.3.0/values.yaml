@@ -113,9 +113,9 @@ postgresql:
     # -- PostgreSQL image repository
     # @section -- PostgreSQL configuration
     repository: postgres
-    # -- PostgreSQL image tag
+    # -- PostgreSQL image tag (pinned; was the rolling 16-alpine)
     # @section -- PostgreSQL configuration
-    tag: 16-alpine
+    tag: 16.16-alpine3.25
     # -- PostgreSQL image pull policy
     # @section -- PostgreSQL configuration
     pullPolicy: IfNotPresent
@@ -216,9 +216,9 @@ websocket:
       # -- Redis image repository
       # @section -- Websocket configuration
       repository: redis
-      # -- Redis image tag
+      # -- Redis image tag (pinned; was 7.4.2-alpine3.21, which carried critical base-image CVEs)
       # @section -- Websocket configuration
-      tag: 7.4.2-alpine3.21
+      tag: 7.4.12-alpine3.22
       # -- Redis image pull policy
       # @section -- Websocket configuration
       pullPolicy: IfNotPresent

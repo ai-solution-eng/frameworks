@@ -4,6 +4,12 @@ This document records what the 2026-12-21 security wave changed in this reposito
 what operators of already-deployed instances must rotate, and what remains open. It
 accompanies the branch `20261221-frameworks-security-upgrade`.
 
+> **Companion document:** [`CHART-CVE-TRIAGE.md`](CHART-CVE-TRIAGE.md) covers the
+> **2026-12-10 chart/image CVE scan** (Jeff's `frameworks_scan.md`: 3,517 CRITICAL
+> findings across 55 chart versions), the remediation added for it on this branch, the
+> KEV accounting and the justification for the remaining upstream-image findings.
+> Sections 1-6 below are the AEGIS **code** scan (`scan_1ada5f2869fe`) record.
+
 The scan itself (AEGIS, code mode, 2026-12-21) reported **191 findings / risk 89.3** with
 degraded coverage: Opengrep timed out after 330 s (one rule source never applied),
 `govulncheck` was skipped (no `go.mod`), SCA had no dependency manifests to read, and DAST
