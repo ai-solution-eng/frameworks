@@ -1,0 +1,38 @@
+{{- if .Values.ezua.vendorLabels.enabled }}
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: {{ printf "add-vendor-app-labels-%s-%s" .Release.Name .Chart.Name }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  background: false
+  rules:
+  - name: add-vendor-app-labels
+    match:
+      any:
+      - resources:
+          # list all namespaces defined by the chart here
+          # if there are no namespace resource defined leave only .Release.Namespace
+          namespaces:
+          - {{ .Release.Namespace }}
+          kinds:
+          - Deployment
+          - Service
+          {{- if .Values.ezua.vendorLabels.includePods }}
+          # Pod labels are opt-in. While the platform policy
+          # assign-custom-scheduler-for-ezua-user-vendor-pods applies to UPDATE, a
+          # labelled Pod gets its immutable spec.schedulerName rewritten, so every
+          # update is rejected and Job-based operators hang. Enable only once that
+          # policy is scoped to CREATE; see langfuse/porting.md.
+          - Pod
+          {{- end }}
+    mutate:
+      patchStrategicMerge:
+        metadata:
+            labels:
+              "hpe-ezua/type": vendor-service
+              "hpe-ezua/app": {{ .Chart.Name }}
+{{- end }}
