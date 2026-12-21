@@ -113,6 +113,55 @@ with `postgresql.enabled: false`) or raise `postgresql.persistence.size`
 data. If you do not size it, you might hit weird error messages in the pod logs
 regarding the database/storage.
 
+## Running alongside other Open WebUI releases
+
+Several Open WebUI releases can run on one PCAI unit. Each release needs its own
+namespace, its own hostname, and its own database/Redis/PVCs — the chart already
+names resources per release, but two imports into the *same* namespace (or two
+releases claiming the *same* `ezua.virtualService.endpoint`) collide.
+
+Pick a release name/namespace/endpoint before importing, for example:
+
+| Item | Example value |
+|---|---|
+| Framework / release name | `owui-0-14-3` (or leave the chart name `open-webui-postgres`) |
+| Namespace | `openwebui-0-14-3` (new; do not reuse an existing Open WebUI namespace) |
+| Endpoint (`ezua.virtualService.endpoint`) | `openwebui-0-14-3.<domain>` (must be unique) |
+| OIDC redirect URI | `https://openwebui-0-14-3.<domain>/oauth/oidc/callback` |
+
+Steps:
+
+1. Create the namespace and register the callback + client Secret **with the new endpoint**
+   (the script's default host is `open-webui.<domain>`; pass `--endpoint` for a parallel
+   release):
+
+   ```bash
+   kubectl create namespace openwebui-0-14-3
+   ./configure_oidc.sh --namespace openwebui-0-14-3 \
+     --endpoint openwebui-0-14-3 --create-secret   # bare name -> openwebui-0-14-3.<domain>
+   ```
+
+2. Import the chart into that namespace with `ezua.virtualService.endpoint` set to the
+   same hostname and the OIDC values from section *Single Sign-On*
+   (`sso.oidc.clientExistingSecret: open-webui-oidc`).
+
+3. Verify the new VirtualService host only routes the new release and that the old
+   releases still answer on their own hosts:
+
+   ```bash
+   kubectl get vs,sts,deploy -n openwebui-0-14-3
+   kubectl get vs -n <old-namespace> -o jsonpath='{range .items[*]}{.spec.hosts}{"\n"}{end}'
+   curl -sI https://openwebui-0-14-3.<domain>/ | head -1   # 302 to Keycloak / 200
+   ```
+
+Notes:
+- Resource names include the release name (`<release>-open-webui-postgres...`), so two
+  releases can share a namespace only if their release names differ; separate namespaces
+  are still recommended to keep PVCs, Secrets and RBAC isolated.
+- Do **not** copy another release's `open-webui-oidc` Secret: the client id/secret are the
+  shared `ua` client, but the script also adds the new redirect URI. Re-running it for the
+  new endpoint is idempotent.
+- Old releases keep running unchanged; the new chart never touches their resources.
 ## PCAI with self-signed certificate
 
 When adding Open WebUI as an additional Framework in an AI Essentials
@@ -200,12 +249,15 @@ configured with the admin `KUBECONFIG` (it reads Keycloak's `admin-pass` Secret)
 ```bash
 chmod +x configure_oidc.sh
 ./configure_oidc.sh --create-secret
+# Parallel release on a different host (see "Running alongside other Open WebUI releases"):
+# ./configure_oidc.sh --namespace openwebui-0-14-3 --endpoint openwebui-0-14-3 --create-secret
 ```
 
 What the script does:
-- adds `https://open-webui.<domain>/oauth/oidc/callback` to the `ua` client in
-  realm `UA` (preserving the rest of the client representation; it no longer
-  overwrites client fields);
+- adds `https://<endpoint>/oauth/oidc/callback` to the `ua` client in realm `UA`
+  (`<endpoint>` is `open-webui.<domain>` by default or `--endpoint <fqdn>`;
+  preserving the rest of the client representation; it no longer overwrites
+  client fields);
 - prints the secret and, with `--create-secret`, creates/updates the Secret
   `open-webui-oidc` (key `client-secret`) in the release namespace (default
   `open-webui`; override with `--namespace` or `OPENWEBUI_NAMESPACE`);

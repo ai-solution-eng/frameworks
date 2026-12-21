@@ -9,7 +9,7 @@
 #   sso.oidc.clientSecret                                             (alternative)
 #
 # Usage:
-#   ./configure_oidc.sh [--create-secret] [--namespace <ns>] [--help]
+#   ./configure_oidc.sh [--create-secret] [--namespace <ns>] [--endpoint <host>] [--help]
 #
 # Options / environment:
 #   --create-secret     create or update the Kubernetes Secret
@@ -17,6 +17,13 @@
 #                       client secret, so the values never contain the secret.
 #   --namespace <ns>    namespace of the Open WebUI release for the Secret
 #                       (default: $OPENWEBUI_NAMESPACE or "open-webui").
+#   --endpoint <host>   public hostname the Open WebUI release is served on
+#                       (default: open-webui.$DOMAIN_NAME). A bare name without
+#                       dots (e.g. openwebui-0-14-3) is expanded to
+#                       <name>.$DOMAIN_NAME; a full FQDN is used as given. The
+#                       registered callback is https://<endpoint>/oauth/oidc/callback.
+#                       Use this when deploying alongside other Open WebUI releases.
+#   OPENWEBUI_ENDPOINT  same as --endpoint (env fallback).
 #   KEYCLOAK_CA_CERT    path to a CA bundle used to verify keycloak.<domain>.
 #                       By default TLS verification is ON.
 #   KEYCLOAK_INSECURE=1 explicit opt-in to curl -k (self-signed clusters without
@@ -29,14 +36,15 @@ set -euo pipefail
 # Define the realm, client, and name of the virtual service for the AIE hosted app
 REALM="UA"
 CLIENT="ua"
-VIRTUAL_SERVICE_NAME="open-webui"
+DEFAULT_ENDPOINT_NAME="open-webui"
+ENDPOINT="${OPENWEBUI_ENDPOINT:-}"
 SECRET_NAME="open-webui-oidc"
 SECRET_KEY="client-secret"
 NAMESPACE="${OPENWEBUI_NAMESPACE:-open-webui}"
 CREATE_SECRET=0
 
 usage() {
-  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^set -euo pipefail/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'
 }
 
 while [ "$#" -gt 0 ]; do
@@ -46,6 +54,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || { echo "error: --namespace needs a value" >&2; exit 2; }
       NAMESPACE="$2"; shift 2 ;;
     --namespace=*) NAMESPACE="${1#--namespace=}"; shift ;;
+  --endpoint)
+    [ "$#" -ge 2 ] || { echo "error: --endpoint needs a value" >&2; exit 2; }
+    ENDPOINT="$2"; shift 2 ;;
+  --endpoint=*) ENDPOINT="${1#--endpoint=}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
@@ -70,6 +82,16 @@ fi
 # Domain name for the AIE environment
 DOMAIN_NAME=$(kubectl get cm ezapp-manager-parameters -n ezapp-system -o jsonpath='{.data.DOMAIN_NAME}')
 [ -n "$DOMAIN_NAME" ] || { echo "error: could not read DOMAIN_NAME from cm/ezapp-manager-parameters in ezapp-system" >&2; exit 1; }
+ENDPOINT="${ENDPOINT:-$DEFAULT_ENDPOINT_NAME}"
+ENDPOINT="${ENDPOINT#https://}"
+ENDPOINT="${ENDPOINT#http://}"
+ENDPOINT="${ENDPOINT%%/*}"
+[ -n "$ENDPOINT" ] || { echo "error: --endpoint resolves to an empty hostname" >&2; exit 1; }
+# A bare name (no dot) is a VirtualService label on this domain; expand it.
+case "$ENDPOINT" in
+  *.*) ;;
+  *) ENDPOINT="$ENDPOINT.$DOMAIN_NAME" ;;
+esac
 KEYCLOAK_URL="https://keycloak.$DOMAIN_NAME"
 
 # Private scratch directory for tokens and client payloads (never on the command line).
@@ -105,7 +127,7 @@ CLIENT_SECRET=$(jq -r '.secret // empty' "$CLIENT_JSON")
 [ -n "$CLIENT_SECRET" ] || { echo "error: client '$CLIENT' has no secret (is it a public client?)" >&2; exit 1; }
 
 # Add the Open WebUI callback to the client redirect URIs without duplicating it.
-OIDC_CALLBACK_URL="https://$VIRTUAL_SERVICE_NAME.$DOMAIN_NAME/oauth/oidc/callback"
+OIDC_CALLBACK_URL="https://$ENDPOINT/oauth/oidc/callback"
 jq --arg cb "$OIDC_CALLBACK_URL" '
   .redirectUris = ((.redirectUris // []) as $u
     | if ($u | index($cb)) then $u else ($u + [$cb]) end)
@@ -159,6 +181,6 @@ sso:
     adminRoles: "admin"        # exact Keycloak group value(s) that become admin
 
 # Note: the chart derives WEBUI_URL and OPENID_REDIRECT_URI from
-# ezua.virtualService.endpoint; keep that endpoint at $VIRTUAL_SERVICE_NAME.<domain>
-# or re-run this script after changing it.
+# ezua.virtualService.endpoint; set it to "$ENDPOINT" and re-run this script
+# if the endpoint changes.
 EOF
