@@ -16,6 +16,11 @@ spec:
       labels:
         app: {{ .Release.Name }}
         {{- include "hpe-ezua.labels" . | nindent 8 }}
+      annotations:
+        # Roll pods when the chart-managed credential Secret changes (rotation).
+        # When n8n.existingSecret is used, restart the pods manually after
+        # rotating that Secret so the new env values are picked up.
+        checksum/credentials: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
     spec:
       # Add security context to run as the correct user
       securityContext:
@@ -36,14 +41,22 @@ spec:
         ports:
         - containerPort: 5678
         env:
-        # Basic authentication
+        # Legacy HTTP basic auth (older n8n images; n8n >= 1.0 uses its own
+        # owner account/user management). Credentials come from a Secret,
+        # never from plaintext values.
         - name: N8N_BASIC_AUTH_ACTIVE
-          value: "true"
+          value: {{ .Values.n8n.basicAuth.enabled | quote }}
         - name: N8N_BASIC_AUTH_USER
-          value: {{ .Values.n8n.basicAuth.user | quote }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "n8n.secretName" . }}
+              key: basic-auth-user
         - name: N8N_BASIC_AUTH_PASSWORD
-          value: {{ .Values.n8n.basicAuth.password | quote }}
-        
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "n8n.secretName" . }}
+              key: basic-auth-password
+
         # Database configuration
         - name: DB_TYPE
           value: {{ .Values.n8n.database.type | quote }}
@@ -56,35 +69,47 @@ spec:
           value: {{ .Values.n8n.database.name | quote }}
         - name: DB_POSTGRESDB_USER
           value: {{ .Values.n8n.database.user | quote }}
+        {{- if .Values.n8n.database.existingSecret }}
         - name: DB_POSTGRESDB_PASSWORD
-          value: {{ .Values.n8n.database.password | quote }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.n8n.database.existingSecret }}
+              key: {{ .Values.n8n.database.passwordKey | default "password" }}
+        {{- else }}
+        - name: DB_POSTGRESDB_PASSWORD
+          value: {{ required "n8n.database.password (or n8n.database.existingSecret) is required when n8n.database.type=postgres" .Values.n8n.database.password | quote }}
         {{- end }}
-        
+        {{- end }}
+
         # URLs
         - name: WEBHOOK_URL
           value: {{ .Values.n8n.webhookUrl | quote }}
         - name: N8N_EDITOR_BASE_URL
           value: {{ .Values.n8n.editorBaseUrl | quote }}
-        
+
         # Timezone
         - name: GENERIC_TIMEZONE
           value: {{ .Values.n8n.timezone | quote }}
-        
-        # Security
+
+        # Security: credential-encryption key from the Secret (stable across
+        # upgrades; rotating it makes stored credentials undecryptable).
         - name: N8N_ENCRYPTION_KEY
-          value: {{ .Values.n8n.encryptionKey | quote }}
-        
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "n8n.secretName" . }}
+              key: encryption-key
+
         # Data directory
         - name: N8N_USER_FOLDER
           value: "/home/node/.n8n"
-        
+
         volumeMounts:
         - name: n8n-data
           mountPath: /home/node/.n8n
-        
+
         resources:
           {{- toYaml .Values.resources | nindent 10 }}
-        
+
         # Health checks
         livenessProbe:
           httpGet:
@@ -98,7 +123,7 @@ spec:
             port: 5678
           initialDelaySeconds: 10
           periodSeconds: 5
-      
+
       volumes:
       - name: n8n-data
         {{- if .Values.persistence.enabled }}

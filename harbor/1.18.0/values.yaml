@@ -262,7 +262,7 @@ persistence:
     swift:
       authurl: https://storage.myprovider.com/v3/auth
       username: username
-      password: password
+      password: ""
       container: containername
       # keys in existing secret must be REGISTRY_STORAGE_SWIFT_PASSWORD, REGISTRY_STORAGE_SWIFT_SECRETKEY, REGISTRY_STORAGE_SWIFT_ACCESSKEY
       existingSecret: ""
@@ -298,9 +298,18 @@ persistence:
 # The initial password of Harbor admin. Change it from portal after launching Harbor
 # or give an existing secret for it
 # key in secret is given via (default to HARBOR_ADMIN_PASSWORD)
-existingSecretAdminPassword: ""
+#
+# SECURITY: no working admin password ships in this chart (the old upstream demo
+# password was removed and is rejected by templates/ezua/validate.yaml). The
+# default reads HARBOR_ADMIN_PASSWORD from the pre-created Secret
+# "harbor-core-credentials"; create it (and the registry credentials Secret)
+# with: bash scripts/generate-secrets.sh --namespace <ns> --apply
+# Workloads fail closed (CreateContainerConfigError) until that Secret exists.
+# Literal mode: clear existingSecretAdminPassword to "" and set
+# harborAdminPassword to a strong password (>= 12 chars).
+existingSecretAdminPassword: "harbor-core-credentials"
 existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
-harborAdminPassword: "Harbor12345"
+harborAdminPassword: ""
 
 # The internal TLS used for harbor components secure communicating. In order to enable https
 # in each component tls cert files need to provided in advance.
@@ -391,7 +400,12 @@ logLevel: info
 caSecretName: ""
 
 # The secret key used for encryption. Must be a string of 16 chars.
-secretKey: "not-a-secure-key"
+# SECURITY: the old hardcoded demo key was removed (rejected by validate.yaml).
+# Empty = the chart generates a random 16-char key on first install and reuses
+# the existing value on upgrades (via lookup of the core Secret). Set a fixed
+# 16-char value only if you need to manage it yourself, or point
+# existingSecretSecretKey at a Secret holding key "secretKey".
+secretKey: ""
 # If using existingSecretSecretKey, the key must be secretKey
 existingSecretSecretKey: ""
 
@@ -950,9 +964,17 @@ registry:
   relativeurls: false
   credentials:
     username: "harbor_registry_user"
-    password: "harbor_registry_password"
+    # SECURITY: no working registry internal password ships in this chart (the
+    # old hardcoded demo value was removed and is rejected by validate.yaml).
+    # Default reads it from the pre-created Secret "harbor-registry-credentials"
+    # (keys REGISTRY_PASSWD and REGISTRY_HTPASSWD); created by
+    # bash scripts/generate-secrets.sh --namespace <ns> --apply. Workloads fail
+    # closed until the Secret exists. Literal mode: clear existingSecret to ""
+    # and set username/password (+ optional bcrypt htpasswdString, or let the
+    # chart render the htpasswd secret with the helm htpasswd function).
+    password: ""
     # If using existingSecret, the key must be REGISTRY_PASSWD and REGISTRY_HTPASSWD
-    existingSecret: ""
+    existingSecret: "harbor-registry-credentials"
     # Login and password in htpasswd string format. Excludes `registry.credentials.username`  and `registry.credentials.password`. May come in handy when integrating with tools like argocd or flux. This allows the same line to be generated each time the template is rendered, instead of the `htpasswd` function from helm, which generates different lines each time because of the salt.
     # htpasswdString: "harbor_registry_user:$2a$05$IPnI.TSgP8ek1/ESjkULVemA.A3nSXPdN80ljsmcun7FtE3ViSYUq" # example string, bcrypt is the only accepted hashing algorithm in htpasswd here.
     htpasswdString: ""
@@ -1142,7 +1164,12 @@ database:
     #   image: busybox
     #   command: [ 'sh', '-c', "sleep 20" ]
     # The initial superuser password for internal database
-    password: "changeit"
+    # SECURITY: the old demo password was removed (rejected by validate.yaml).
+    # Empty = the chart generates a random 32-char password on first install and
+    # reuses the existing value on upgrades (via lookup of the database Secret);
+    # core/exporter read it from the database Secret. Set a strong value
+    # (>= 12 chars) to pin it.
+    password: ""
     # The size limit for Shared memory, pgSQL use it for shared_buffer
     # More details see:
     # https://github.com/goharbor/harbor/issues/15034
@@ -1169,7 +1196,7 @@ database:
     host: "192.168.0.1"
     port: "5432"
     username: "user"
-    password: "password"
+    password: ""
     coreDatabase: "registry"
     # if using existing secret, the key must be "password"
     existingSecret: ""

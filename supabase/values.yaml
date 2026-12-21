@@ -44,96 +44,144 @@ ezua:
     endpoint: "supabase.${DOMAIN_NAME}"
 
 secret:
+  ## =====================================================================
+  ## SECURITY: no working credentials ship in this chart.
+  ## =====================================================================
+  ##
+  ## Each block below can be supplied in exactly ONE of two ways:
+  ##
+  ##  1. secretRef (DEFAULT, recommended) - the name of a pre-existing
+  ##     Kubernetes Secret in the release namespace that holds the block's
+  ##     keys. The chart does NOT create that Secret; workloads fail closed
+  ##     (pods stay in CreateContainerConfigError) if it is missing. Each
+  ##     block defaults to its own Secret named <prefix>-<block> with prefix
+  ##     "supabase" (supabase-jwt, supabase-db, supabase-analytics,
+  ##     supabase-smtp, supabase-dashboard, supabase-s3, supabase-realtime,
+  ##     supabase-meta, supabase-minio), created before install/upgrade with:
+  ##
+  ##         bash scripts/generate-secrets.sh --namespace <ns> --apply
+  ##
+  ##     Use a different Secret (or per-block key names) by overriding
+  ##     secretRef / secretRefKey; pass --secret-prefix <p> to the script to
+  ##     generate a different prefix and print the matching values snippet.
+  ##
+  ##  2. Literal values - set secretRef: "" for the block and fill in every
+  ##     required field. Generate random, HS256-signed values with:
+  ##
+  ##         bash scripts/generate-secrets.sh --mode values
+  ##
+  ##     and pass the emitted snippet with -f (or paste it into the values).
+  ##
+  ## Do NOT set both secretRef and literal values for the same block: render
+  ## fails with an actionable error (templates/validate.yaml). The same
+  ## validation rejects the credentials that shipped in earlier revisions
+  ## (the old demo DB/SMTP/dashboard password, JWT triad/secret, S3 pair, logflare tokens,
+  ## realtime/meta keys, ...). Anyone who deployed with those defaults must
+  ## rotate them - see PORTING.md "Credential rotation".
+  ##
+  ## Secret keys expected in a referenced Secret are listed under
+  ## secretRefKey (the chart-managed Secrets use those same key names).
+  ## secretRefKey is ignored in literal mode.
+  ##
+  ## In secretRef mode Studio's OPENAI_API_KEY is read from the referenced
+  ## dashboard Secret with an `optional: true` secretKeyRef: a custom dashboard
+  ## Secret holding only username/password (no openAiApiKey key) is fine and
+  ## does not block Studio; an absent/empty value disables OpenAI features. The
+  ## generated Secret includes an empty openAiApiKey; set it there (or omit it)
+  ## as you prefer.
+
   ## JSON Web Tokens
-  ## Used to sign and validate access tokens across all Supabase services
+  ## Used to sign and validate access tokens across all Supabase services.
   ## Docs: https://supabase.com/docs/guides/self-hosting/docker#generate-and-configure-api-keys
   ##
   jwt:
-    anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzczMTAwODAwLCJleHAiOjE5MzA4NjcyMDB9.rOO1bC4FrobaQlV3h3ZBM9xEKuh-d3sFzUwKIkjgRUY"
-    serviceKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoic3VwYWJhc2UiLCJpYXQiOjE3NzMxMDA4MDAsImV4cCI6MTkzMDg2NzIwMH0.bKgQzy_G-2rfqIsSJMRWE5eaKPiWkYfC59PmW8_YCkw"
-    secret: "b0kLZRHA6PjFOSmEU8JlqmSTFAlhPBesjujCALyw"
+    anonKey: ""
+    serviceKey: ""
+    secret: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-jwt"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   anonKey: anonKey
-    #   serviceKey: serviceKey
-    #   secret: secret
+    secretRefKey:
+      anonKey: anonKey
+      serviceKey: serviceKey
+      secret: secret
 
   ## PostgreSQL credentials
   ## Required even when using an external database
   ##
   db:
-    password: "Admin123."
+    password: ""
     database: "postgres"
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-db"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   password: password
-    #   database: database
+    secretRefKey:
+      password: password
+      database: database
 
   ## Logflare credentials
   ##
   analytics:
-    publicAccessToken: "RixHSRnOVu6bUWPYnEHuEO+tEzTH/+BL"
-    privateAccessToken: "gR8RwQN3PK3v7DEh7TsdRCcWz7MTnK9g"
+    publicAccessToken: ""
+    privateAccessToken: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-analytics"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   publicAccessToken: publicAccessToken
-    #   privateAccessToken: privateAccessToken
+    secretRefKey:
+      publicAccessToken: publicAccessToken
+      privateAccessToken: privateAccessToken
 
   ## SMTP credentials
   ##
   smtp:
-    username: "dba@mycompany.co.uk"
-    password: "Admin123."
+    username: ""
+    password: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-smtp"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   username: username
-    #   password: password
+    secretRefKey:
+      username: username
+      password: password
 
-  ## Studio dashboard credentials
+  ## Studio dashboard credentials (Kong basic-auth + VirtualService header)
   ##
   dashboard:
-    username: "supabase"
-    password: "Admin123."
-    openAiApiKey: "key_super_secret"
+    username: ""
+    password: ""
+    ## Optional; empty/absent = disabled. In secretRef mode the key in the
+    ## referenced Secret may be omitted (optional: true on the env ref).
+    openAiApiKey: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-dashboard"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   username: username
-    #   password: password
-    #   openAiApiKey: openAiApiKey
+    secretRefKey:
+      username: username
+      password: password
+      openAiApiKey: openAiApiKey
 
   ## S3-compatible credentials
   ##
   s3:
-    keyId: "625729a08b95bf1b7ff351a663f3a23c"
-    accessKey: "850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907"
+    keyId: ""
+    accessKey: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-s3"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   keyId: keyId
-    #   accessKey: accessKey
+    secretRefKey:
+      keyId: keyId
+      accessKey: accessKey
 
   ## Realtime service
   ## Docs: https://supabase.com/docs/guides/realtime
@@ -142,14 +190,14 @@ secret:
     ## Used by Supabase Realtime (Phoenix) to sign and encrypt internal data,
     ## sessions and tokens. Equivalent to Phoenix SECRET_KEY_BASE.
     ## Generate with: openssl rand -base64 64
-    secretKeyBase: "0R7dOgmqy51G6kyXAKwGIM6HnHXWGjFCwp2f5W6aILZumf/blUD5EXMiCy6PRtbw"
+    secretKeyBase: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-realtime"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   secretKeyBase: secretKeyBase
+    secretRefKey:
+      secretKeyBase: secretKeyBase
 
   ## Meta service
   ## Docs: https://github.com/supabase/postgres-meta
@@ -157,26 +205,26 @@ secret:
   meta:
     ## Used to encrypt sensitive metadata at rest.
     ## Generate with: openssl rand -hex 32
-    cryptoKey: "2e3ff2f3318f2c116fa1f1dc5d8d802b8ee5b49472e16fb31d54dd2f0071a71e"
+    cryptoKey: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-meta"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   cryptoKey: cryptoKey
+    secretRefKey:
+      cryptoKey: cryptoKey
 
   minio:
-    user: supa-storage
-    password: secret1234
+    user: ""
+    password: ""
 
     ## Reference to existing secret
-    # secretRef: ""
+    secretRef: "supabase-minio"
 
     ## Map to actual keys inside secretRef if they differ
-    # secretRefKey:
-    #   user: user
-    #   password: password
+    secretRefKey:
+      user: user
+      password: password
 
 deployment:
   analytics:

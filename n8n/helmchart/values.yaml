@@ -2,8 +2,14 @@ replicaCount: 1
 
 image:
   repository: n8nio/n8n
-  tag: latest
-  pullPolicy: Always
+  # Pinned. Do NOT use `latest` here: the previous default pulled whatever was
+  # current on every restart, making the deployed code unauditable. 2.50.17 was
+  # the current n8n release on 2026-12-21 (matching the digest family running in
+  # the G2 lab at the time); bump deliberately and test workflows afterwards.
+  # NOTE: Chart.yaml appVersion (1.0.4) is historical metadata and is NOT the
+  # image version; the tag below is the source of truth.
+  tag: "2.50.17"
+  pullPolicy: IfNotPresent
 
 resources:
   requests:
@@ -17,14 +23,49 @@ ezua:
   virtualService:
     endpoint: "n8n.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
+  # Gateway SSO (oauth2-proxy) in front of n8n. The selector MUST be
+  # {istio: ingressgateway}: the live gateway pods are labelled
+  # app=istio-ingressgateway,istio=ingressgateway. Editor + REST API are gated.
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+    # Narrow, intentional carve-out: n8n webhooks are designed to be called by
+    # external systems without a browser session (and can carry their own
+    # per-workflow auth). They stay reachable; everything else is gated.
+    # Set notPaths: [] to gate the entire host, or extend the list for other
+    # machine endpoints you need. Never add the editor or /rest/ here.
+    notPaths:
+      - "/webhook/*"
+      - "/webhook-test/*"
+      - "/webhook-waiting/*"
 
 n8n:
-  # Basic configuration
+  # Legacy HTTP basic auth (older n8n images; n8n >= 1.0 uses its own user
+  # management / owner account and ignores these). Kept for backward
+  # compatibility and defence in depth. Empty values => generated and persisted
+  # in the release Secret (see below) or supplied through existingSecret.
   basicAuth:
-    user: "admin"
-    password: "changeme"
-  
-  # Database configuration (using SQLite by default, can be changed to PostgreSQL)
+    enabled: true
+    user: ""
+    password: ""
+
+  # Name of a pre-created Secret that supplies ALL n8n credentials. When set,
+  # the chart does not create its own Secret and ignores the values below.
+  # Required keys:
+  #   basic-auth-user      - basic auth username (legacy images)
+  #   basic-auth-password  - basic auth password (legacy images)
+  #   encryption-key       - N8N_ENCRYPTION_KEY (32 chars recommended)
+  # Example:
+  #   kubectl create secret generic n8n-credentials -n <namespace> \
+  #     --from-literal=basic-auth-user=admin \
+  #     --from-literal=basic-auth-password="$(openssl rand -base64 24)" \
+  #     --from-literal=encryption-key="$(openssl rand -hex 16)"
+  existingSecret: ""
+
+  # Database configuration (SQLite by default, or external PostgreSQL)
   database:
     type: "sqlite"
     # For PostgreSQL:
@@ -33,17 +74,26 @@ n8n:
     # port: 5432
     # name: "n8n"
     # user: "n8n"
-    # password: "n8n-password"
-  
+    # existingSecret: "n8n-db"   # Secret holding the DB password (preferred)
+    # passwordKey: "password"
+    # password: ""               # only if existingSecret is not used; never commit a real password
+
   # Webhook and editor URLs
   webhookUrl: "https://n8n.${DOMAIN_NAME}/"
   editorBaseUrl: "https://n8n.${DOMAIN_NAME}/"
-  
+
   # Timezone
   timezone: "Europe/Berlin"  # CET timezone
-  
-  # Security (required - n8n won't start without this)
-  encryptionKey: "demo-encryption-key-12345"  # Change for production
+
+  # Credential-encryption key (N8N_ENCRYPTION_KEY). Leave empty (recommended):
+  # a random 32-char key is generated on first install and persisted in the
+  # release Secret, so it does NOT rotate on upgrade. If you set it explicitly
+  # (e.g. migrating an existing install that used a fixed value), it is stored
+  # in the release Secret rather than rendered as plaintext env. Changing this
+  # key after workflows have saved credentials makes those credentials
+  # undecryptable - back it up / migrate it via existingSecret or by keeping
+  # the old value here for one upgrade.
+  encryptionKey: ""
 
 persistence:
   enabled: true

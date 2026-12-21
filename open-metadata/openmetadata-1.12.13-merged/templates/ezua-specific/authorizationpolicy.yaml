@@ -1,0 +1,49 @@
+{{- if and .Values.ezua.authorizationPolicy (or .Values.ezua.authorizationPolicy.airflow.enabled .Values.ezua.authorizationPolicy.openmetadata.enabled) }}
+{{- if ne .Values.ezua.authorizationPolicy.providerName "oauth2-proxy" }}
+{{- fail (printf "ezua.authorizationPolicy.providerName must be \"oauth2-proxy\" (got %q). Istio allows one CUSTOM provider per workload and all PCAI tiles on the ingress gateway use oauth2-proxy; a different provider makes the gateway deny ALL traffic." .Values.ezua.authorizationPolicy.providerName) }}
+{{- end }}
+{{- if .Values.ezua.authorizationPolicy.airflow.enabled }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  # Shared namespace (istio-system); unique name per release/namespace.
+  name: {{ printf "%s-%s-airflow-auth-policy-%s" .Release.Name .Chart.Name .Release.Namespace }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | default "istio-system" }}
+  labels:
+    {{- include "OpenMetadata.labels" . | nindent 4 }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.airflowApiServerVirtualService.endpoint | required ".Values.ezua.airflowApiServerVirtualService.endpoint is required when ezua.authorizationPolicy.airflow.enabled=true" }}
+  selector:
+    matchLabels:
+      {{- toYaml .Values.ezua.authorizationPolicy.matchLabels | nindent 6 }}
+{{- end }}
+{{- if .Values.ezua.authorizationPolicy.openmetadata.enabled }}
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ printf "%s-%s-openmetadata-auth-policy-%s" .Release.Name .Chart.Name .Release.Namespace }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | default "istio-system" }}
+  labels:
+    {{- include "OpenMetadata.labels" . | nindent 4 }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required when ezua.authorizationPolicy.openmetadata.enabled=true" }}
+  selector:
+    matchLabels:
+      {{- toYaml .Values.ezua.authorizationPolicy.matchLabels | nindent 6 }}
+{{- end }}
+{{- end }}

@@ -12,4 +12,13 @@ Owner account credentials:
 
 Keycloak SSO ("Sign in with Keycloak") needs this redirect URI on the Keycloak client:
   https://{{ .Values.ezua.virtualService.endpoint }}/oauth/keycloak/callback
+
+The SSO token bridge checks the token oauth2-proxy injects:
+  - expected token "aud": {{ .Values.ezua.sso.audience | default "<not set - bridge will not start>" }}
+  - expected token "azp" (client id): {{ .Values.ezua.sso.clientId | default .Values.ezua.oidc.client_id }}
+    (on PCAI the injected ID token has aud = azp = the OIDC client id, so these defaults
+    work without an extra Keycloak mapper; set a different audience only with a mapper)
+  - role/workspace grants are OFF unless ezua.sso.allowRoleSync is true; the injected ID
+    token normally has no role claims (see porting.md section 5.11 for the client-roles mapper)
+See porting.md section 5.11.
 {{- end }}

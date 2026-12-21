@@ -77,6 +77,38 @@ This project provides Docker container definitions for various aspects of the Op
 
 The recommended way to install osm-seed is to use the published Helm chart. See [INSTALL.md](INSTALL.md) for detailed instructions, on how the chart has been adapted to be installed in HPE Private Cloud AI.
 
+> **PCAI security hardening (for the ported `osm-seed` chart)**
+>
+> - **No working credentials ship in the chart.** The MinIO root pair,
+>   Postgres/Nominatim passwords, TM/OSMCha/level0 OAuth secrets, Tasking
+>   Manager secret, `OHSOME_STATS_TOKEN`, website OAuth/mailer and tiler-cache
+>   S3 keys are empty (or non-secret placeholders) by default. The old demo
+>   values are rejected at render time. **The bundled MinIO is fail-closed at
+>   render:** with `s3.provider: minio` (default) the chart refuses to render
+>   unless both `s3.minio.accessKey` and `s3.minio.secretKey` are supplied,
+>   because the pinned MinIO image silently falls back to known default root
+>   credentials when they are empty/invalid (use `s3.provider: aws` with AWS
+>   credentials to run without the bundled MinIO). Other empty defaults render
+>   but fail closed at runtime (Postgres init/consumers, OAuth/mail login).
+>   Generate a values snippet (mode 600; do not commit) and apply it:
+>
+>   ```sh
+>   bash scripts/generate-values.sh --output osm-seed-values.yaml
+>   helm upgrade --install osm-seed ./1.0.0 -n osm-seed -f osm-seed-values.yaml
+>   ```
+>
+>   Fill external integrations (website OAuth/mail, SMTP) yourself. See
+>   [porting.md](porting.md) "Credentials" for the full list and the rotation
+>   checklist for existing deployments.
+> - **Gateway access is SSO-gated by default**
+>   (`ezua.authorizationPolicy.enabled: true`): the whole endpoint behind
+>   oauth2-proxy. To serve public/anonymous tile or API clients you can set it
+>   to `false`, but that leaves the app **anonymous** through the gateway —
+>   only on a trusted/demo cluster. See [porting.md](porting.md) "Gateway SSO".
+> - Any deployment created with the previous defaults must rotate the old
+>   credentials (they remain in git history) - see [porting.md](porting.md)
+>   "Rotation".
+
 ## Installation
 
 ### Requirements

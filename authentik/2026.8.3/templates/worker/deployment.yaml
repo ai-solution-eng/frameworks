@@ -79,6 +79,16 @@ spec:
             {{- with (concat .Values.global.env .Values.worker.env) }}
               {{- toYaml . | nindent 12 }}
             {{- end }}
+            {{- if .Values.postgresql.enabled }}
+            # Bundled PostgreSQL password (generated in <release>-authentik-db and
+            # shared with the subchart). Explicit env wins over envFrom so the
+            # value always matches the database even when existingSecret is used.
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-authentik-db" .Release.Name }}
+                  key: postgresql-user-password
+            {{- end }}
           envFrom:
             {{- if or .Values.authentik.enabled .Values.authentik.existingSecret.secretName }}
             - secretRef:

@@ -243,7 +243,21 @@ podDisruptionBudget:
 #   secretKeyRef:
 #     name:
 #     key:
-# apiKey: false
+#
+# PCAI hardening: an API key is REQUIRED by default so the Qdrant REST/gRPC
+# API is never served anonymously. With `apiKey: true` the key is generated
+# once and persisted in Secret "<fullname>-apikey" (key: api-key); on upgrade
+# the existing value is reused. Retrieve it with:
+#   kubectl -n <namespace> get secret <fullname>-apikey \
+#     -o jsonpath='{.data.api-key}' | base64 -d
+# Clients must send it in the `api-key` header. To manage the key yourself,
+# either set `apiKey: "<key>"` or point `apiKey.valueFrom.secretKeyRef` at an
+# existing Secret. `apiKey: false` disables authentication and is NOT
+# recommended for any shared cluster.
+# Note: under helm-template GitOps (Argo CD) `lookup` cannot read the cluster,
+# so `apiKey: true` would rotate the key on every render; in that case pin the
+# key through `apiKey.valueFrom.secretKeyRef` or an explicit value.
+apiKey: true
 
 # read-only api key for authentication at qdrant
 # false: no read-only api key will be configured

@@ -278,6 +278,12 @@ api:
     ## You can generate a strong key using `openssl rand -base64 42`.
     ## If not set, uses global.internalApiKey
     ##
+    ## SECURITY: the value below is the known-public upstream default. Override it
+    ## (and the related component keys: sandbox.auth.apiKey, pluginDaemon.auth.serverKey,
+    ## agentBackend.auth.apiToken, ...) for any non-demo deployment - see README
+    ## "Credentials & known-public defaults". The chart still renders with the
+    ## upstream defaults because the Dify image expects matching values across
+    ## components; rotate them together.
     internalApiKey: "QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1"
   # The log level for the application. Supported values are `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
   logLevel: INFO
@@ -1168,6 +1174,8 @@ agentBackend:
     ## Replace this development default in production.
     ## Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(32))'
     ##
+    ## SECURITY: the value below is base64 of a known-public development string
+    ## (0123456789abcdef...). Override it for any non-demo deployment.
     serverSecretKey: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"
     ## @param agentBackend.auth.shellctlAuthToken Shared as agent DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN and localSandbox SHELLCTL_AUTH_TOKEN
     ##
@@ -1337,6 +1345,9 @@ postgresql:
     storageClass: ""
     postgresql:
       auth:
+        # SECURITY: known-public upstream demo password. Override for any
+        # non-demo deployment (or use postgresql.auth.existingSecret); see
+        # README "Credentials & known-public defaults".
         postgresPassword: "difyai123456"
         username: ""
         password: ""
@@ -3313,8 +3324,16 @@ externalS3:
   # AWS S3 when the bucket name is not DNS-compatible (e.g. contains dots, which breaks TLS validation).
   # Applies to `api`/`worker` (`S3_ADDRESS_STYLE`) and to `pluginDaemon` (`S3_USE_PATH_STYLE`).
   pathStyle: true
-  accessKey: "ZGEEAAM7T2753D99DRFV"
-  secretKey: "G30BxAVxMcK8IaW2Tya0AhESe7/9+yA0/e6AjJGA"
+  # SECURITY: no S3 credentials ship in this chart. The previous site-specific
+  # key pair was removed and must be rotated at the VAST/local-s3 side if it was
+  # ever valid. Do NOT put keys in this tracked file: supply them at deploy time
+  # from the untracked local secret ezdata-system/local-s3-secret (keys
+  # access-key/secret-key) via an untracked -f overlay, or enable externalSecret
+  # (put S3_ACCESS_KEY/S3_SECRET_KEY in the external secret store), or useIAM.
+  # templates/ezua/validate.yaml fails render if externalS3 is enabled without
+  # keys and without useIAM/externalSecret.
+  accessKey: ""
+  secretKey: ""
   bucketName:
     # Shared storage for `api` and `worker`
     api: "dify-app"
@@ -3768,8 +3787,11 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"        # confirm the cluster's ext-authz provider name
+    # SECURITY: must match the ingress gateway workloads. "component: proxy"
+    # matched nothing (the Dify nginx proxy pod is not the Istio gateway), which
+    # left the AuthorizationPolicy inert. Keep istio: ingressgateway.
     matchLabels:
-      component: "proxy"
+      istio: "ingressgateway"
 
 # hpe-ezua labels applied to ALL workloads via the chart's dify.ud.labels
 labels:

@@ -15,3 +15,16 @@ dependencies:
 Then, run `helm dependency update` and build the chart as normal.
 
 If any [values](https://artifacthub.io/packages/helm/headlamp/headlamp) need to be changed from the headlamp subchart, they can be addressed in the global `values.yaml` under the `headlamp` key.
+
+## PCAI SSO hardening (security wave)
+
+- `templates/ezua/authorizationpolicy.yaml` is a CUSTOM `oauth2-proxy` policy in
+  `istio-system`. Its selector now comes from `ezua.authorizationPolicy.matchLabels`, which
+  defaults to `istio: ingressgateway` (live gateway pods are
+  `app=istio-ingressgateway,istio=ingressgateway`). The previous `app: <fullname>` selector
+  matched no pod in `istio-system`, so the policy never attached and the host was ungated.
+- The stale `notPaths: [/api/v1/*]` carve-out was removed; the whole host is delegated to
+  oauth2-proxy.
+- Upstream defaults (`clusterRoleBinding.clusterRoleName: cluster-admin`,
+  `automountServiceAccountToken: true`) are unchanged; see README "Security" for
+  scoped-RBAC / OIDC recommendations.

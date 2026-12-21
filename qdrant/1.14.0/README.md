@@ -14,6 +14,72 @@ helm upgrade -i your-qdrant-installation-name qdrant/qdrant
 
 This chart installs and bootstraps a Qdrant instance.
 
+## PCAI security hardening (required reading)
+
+**API authentication is enabled by default.** The chart sets `apiKey: true`, so
+Qdrant generates an API key and persists it in the Secret
+`<fullname>-apikey` (key `api-key`). Every REST/gRPC call must present that key
+in the `api-key` header. Without the key the API answers `401 Unauthorized`.
+
+Retrieve the generated key after install/upgrade:
+
+```bash
+kubectl -n <namespace> get secret <fullname>-apikey \
+  -o jsonpath='{.data.api-key}' | base64 -d; echo
+# where <fullname> is "qdrant" for release "qdrant", else "<release>-qdrant"
+```
+
+Send it with every request, e.g.:
+
+```bash
+curl -H "api-key: $QDRANT_API_KEY" https://<ezua-endpoint>/collections
+```
+
+The key is reused on `helm upgrade` because the chart reads the existing
+Secret through `lookup`. **GitOps caveat:** with `helm template` / Argo CD the
+`lookup` function cannot see the cluster, so `apiKey: true` would generate a
+new key on every render. In that case manage the key yourself:
+
+```yaml
+apiKey:
+  valueFrom:
+    secretKeyRef:
+      name: my-qdrant-key    # pre-created Secret
+      key: api-key           # must hold the raw API key
+# optional read-only key for read-only clients:
+# readOnlyApiKey:
+#   valueFrom:
+#     secretKeyRef:
+#       name: my-qdrant-key
+#       key: read-only-api-key
+```
+
+Keys supplied through `valueFrom` are injected straight into the Qdrant
+container as `QDRANT__SERVICE__API_KEY` / `QDRANT__SERVICE__READ_ONLY_API_KEY`
+(Qdrant's environment-variable configuration), so no render-time `lookup` is
+involved and they work under GitOps. Use a values file for this shape: Helm's
+`--set apiKey.valueFrom...` cannot convert the default boolean `true` into a
+table (`--set apiKey=null` first if you must use `--set`).
+
+You may also pass an explicit string (`apiKey: "<long-random-key>"`), though
+that stores the key in values: `valueFrom` is preferred.
+
+**Upgrade note:** installations created before this hardening have no API key
+and no `<fullname>-apikey` Secret. On the first upgrade a key is generated and
+enforced; retrieve it and update clients as part of the rollout.
+
+**Why there is no oauth2-proxy AuthorizationPolicy.** Qdrant's endpoint is a
+database API (REST on 6333, gRPC on 6334), consumed by SDKs and services, not a
+browser UI. An Istio `oauth2-proxy` gate on the host would break those
+non-browser clients and cannot protect gRPC. API-key authentication is the
+access control; keep the endpoint limited to the intended `ezua` host and
+restrict cluster access with NetworkPolicies if the service should not be
+reachable in-cluster. The chart's `apiKey: false` (authentication disabled) is
+not recommended on any shared cluster.
+
+`apiKey: true` is only a safe default when the key is stored outside values;
+never commit a real key in a values file or in Git.
+
 ## Prerequisites
 
 - Kubernetes v1.24+ (as you need grpc probe)

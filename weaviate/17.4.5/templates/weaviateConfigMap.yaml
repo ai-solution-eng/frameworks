@@ -1,3 +1,10 @@
+{{- if and .Values.authorization.rbac.enabled .Values.authorization.admin_list.enabled }}
+{{- fail "weaviate: authorization.rbac.enabled and authorization.admin_list.enabled are mutually exclusive; enable only one" }}
+{{- end }}
+{{- $customApiKeyEnv := or (and .Values.env (or (hasKey .Values.env "AUTHENTICATION_APIKEY_ENABLED") (hasKey .Values.env "AUTHENTICATION_APIKEY_ALLOWED_KEYS") (hasKey .Values.env "AUTHENTICATION_APIKEY_USERS"))) (and .Values.envSecrets (or (hasKey .Values.envSecrets "AUTHENTICATION_APIKEY_ENABLED") (hasKey .Values.envSecrets "AUTHENTICATION_APIKEY_ALLOWED_KEYS") (hasKey .Values.envSecrets "AUTHENTICATION_APIKEY_USERS"))) }}
+{{- if and .Values.apiKeyAuth.enabled $customApiKeyEnv }}
+{{- fail "weaviate: apiKeyAuth.enabled=true already manages AUTHENTICATION_APIKEY_*; set apiKeyAuth.enabled=false before configuring them under env/envSecrets" }}
+{{- end }}
 {{ if not .Values.custom_config_map.enabled }}
 apiVersion: v1
 kind: ConfigMap

@@ -86,7 +86,13 @@ spec:
         - secretRef:
             name: "{{ template "harbor.exporter" . }}"
         env:
-        {{- if .Values.database.external.existingSecret }}
+        {{- if eq .Values.database.type "internal" }}
+        - name: HARBOR_DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ template "harbor.database" . }}
+              key: POSTGRES_PASSWORD
+        {{- else if .Values.database.external.existingSecret }}
         - name: HARBOR_DATABASE_PASSWORD
           valueFrom:
             secretKeyRef:

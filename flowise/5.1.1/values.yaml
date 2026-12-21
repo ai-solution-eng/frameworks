@@ -320,6 +320,13 @@ config:
   mode: main
 
   ## @param config.encryptionKey Encryption key
+  ## PCAI hardening: leave empty to let the chart generate a random key and
+  ## persist it in the chart Secret (reused on upgrade via lookup). Set it
+  ## explicitly only if you must manage it yourself, or use existingSecret
+  ## below (recommended for helm-template GitOps / Argo CD, where lookup cannot
+  ## read the cluster and a generated key would rotate on every render).
+  ## The key protects stored datasource credentials: never rotate it on an
+  ## existing install without re-entering those credentials.
   encryptionKey: ""
 
 ## @param existingSecret Name of existing Secret to use
@@ -532,7 +539,10 @@ mariadb:
     username: flowise
 
     ## @param mariadb.auth.password MariaDB password
-    password: flowise
+    ## PCAI hardening: empty means the bundled MariaDB subchart generates a
+    ## random password and stores it in its own Secret (reused on upgrade via
+    ## lookup). Provide existingSecret to manage it yourself.
+    password: ""
 
     ## @param mariadb.auth.existingSecret Name of existing Secret to use
     existingSecret: ""
@@ -557,7 +567,9 @@ externalMariadb:
   username: flowise
 
   ## @param externalMariadb.password External MariaDB password
-  password: flowise
+  ## PCAI hardening: empty means the chart generates a random password and
+  ## persists it in its own Secret; set existingSecret to use your own Secret.
+  password: ""
 
   ## @param externalMariadb.existingSecret Name of existing Secret to use
   existingSecret: ""
@@ -579,7 +591,10 @@ postgresql:
     username: flowise
 
     ## @param postgresql.auth.password PostgreSQL password
-    password: flowise
+    ## PCAI hardening: empty means the bundled PostgreSQL subchart generates a
+    ## random password and stores it in its own Secret (reused on upgrade via
+    ## lookup). Provide existingSecret to manage it yourself.
+    password: ""
 
     ## @param postgresql.auth.database PostgreSQL database
     database: flowise
@@ -610,7 +625,9 @@ externalPostgresql:
   username: flowise
 
   ## @param externalPostgresql.password External PostgreSQL password
-  password: flowise
+  ## PCAI hardening: empty means the chart generates a random password and
+  ## persists it in its own Secret; set existingSecret to use your own Secret.
+  password: ""
 
   ## @param externalPostgresql.existingSecret Name of existing Secret to use
   existingSecret: ""
@@ -632,7 +649,10 @@ redis:
 
   auth:
     ## @param redis.auth.password Redis password
-    password: flowise
+    ## PCAI hardening: empty means the bundled Redis subchart generates a
+    ## random password and stores it in its own Secret (reused on upgrade via
+    ## lookup). Provide existingSecret to manage it yourself.
+    password: ""
 
     ## @param redis.auth.existingSecret Name of existing Secret to use
     existingSecret: ""
@@ -654,7 +674,9 @@ externalRedis:
   port: 6379
 
   ## @param externalRedis.password External Redis password
-  password: flowise
+  ## PCAI hardening: empty means the chart generates a random password and
+  ## persists it in its own Secret; set existingSecret to use your own Secret.
+  password: ""
 
   ## @param externalRedis.existingSecret Name of existing Secret to use
   existingSecret: ""

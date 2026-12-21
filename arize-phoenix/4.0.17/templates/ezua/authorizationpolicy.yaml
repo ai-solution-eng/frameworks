@@ -12,8 +12,6 @@ spec:
         - operation:
             hosts:
             - {{ .Values.ezua.virtualService.endpoint }}
-            notPaths:
-            - /api/v1/*
   selector:
     matchLabels:
-      app: {{ include "phoenix.fullname" . }}
+      {{- toYaml (.Values.ezua.authorizationPolicy.matchLabels | default (dict "istio" "ingressgateway")) | nindent 6 }}

@@ -14,6 +14,17 @@ spec:
         - operation:
             hosts:
               - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required !\n" }}
+            # Only the Supabase API prefixes that clients call directly with
+            # their own Supabase anon/service JWT bypass oauth2-proxy. Every
+            # admin / DB-management surface now goes through the platform SSO
+            # gate: Studio ("/", "/project/*", "/studio/*"), pg-meta
+            # ("/pg/*"), the MCP endpoint ("/mcp/*") and API docs ("/docs/*")
+            # are intentionally NOT listed here. Kong still enforces its own
+            # key-auth/admin-ACL and dashboard basic-auth behind oauth2-proxy.
+            # Residual risk: the API prefixes below are unauthenticated at the
+            # gateway layer by design (Supabase auth is JWT/RLS at the app
+            # layer); keep RLS policies tight, keep GOTRUE_EXTERNAL_* locked
+            # down, and do not expose admin routes by relaxing this list.
             notPaths:
               - /auth/v1*
               - /rest/v1*
@@ -21,11 +32,6 @@ spec:
               - /realtime/v1*
               - /storage/v1*
               - /functions/v1*
-              - /pg*
-              - /project/*
-              - /studio/*
-              - /mcp/*
-              - /docs/*
   selector:
     matchLabels:
       istio: "ingressgateway"

@@ -9,10 +9,30 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"
+    # Selector for the shared Istio ingress gateway in istio-system. Live gateway
+    # pods are labelled app=istio-ingressgateway,istio=ingressgateway; the old
+    # app: ingressgateway selector selected nothing and left OpenLIT ungated.
+    # Both openlit.* and openlit-collector.* are gated by the same policy.
+    matchLabels:
+      istio: "ingressgateway"
 openlit:
   service:
     type: ClusterIP
   config:
     usageMetrics: false
+    # In-app email/password login (OpenLIT "preview_mode" demo account) is OFF.
+    # The gateway SSO (oauth2-proxy, fixed selector above) is the authentication
+    # gate for both hosts. The chart 1.20.0 subchart has no auth.enabled / OAuth
+    # values; if an in-app login is required, enable this block with a unique
+    # account_email/account_password (the upstream defaults user@openlit.io /
+    # openlituser are public) or move to a newer OpenLIT chart with OAuth.
+    preview_mode:
+      enabled: false
+  # Privileged node-level collector (DaemonSet: hostPID, privileged, hostPath
+  # /proc, /sys/kernel/debug, /sys/fs/bpf, all-node tolerations, ClusterRole that
+  # can patch workloads). OFF by default: the in-cluster OTLP receiver on the
+  # OpenLIT pod already works without it. Enable only when you need host/node
+  # telemetry and accept those privileges:
+  #   --set openlit.openlit-controller.enabled=true
   openlit-controller:
-    enabled: true
+    enabled: false

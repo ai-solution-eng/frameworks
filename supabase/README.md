@@ -10,6 +10,36 @@ For the moment we are using a root container to permit the installation of the m
 
 The database configuration we provide is an example using only one master. If you want to go to production, we highly recommend you to use a replicated database.
 
+## PCAI credential hardening
+
+**This chart ships no working credentials.** All credential blocks in
+`values.yaml` are empty and reference pre-created Kubernetes Secrets through
+`secret.*.secretRef` (default prefix `supabase-*`). If those Secrets are
+missing, pods fail closed in `CreateContainerConfigError`; `helm template` and
+`helm lint` pass without them. Shared secrets from earlier revisions
+(the old demo DB/SMTP/dashboard password, JWT triad/secret, S3 key pair, Logflare tokens,
+Realtime/Meta keys) are treated as compromised: `templates/validate.yaml`
+rejects them and any deploy that used them must rotate (exact list in
+[PORTING.md](./PORTING.md#credential-rotation-required-for-any-existing-deployment)).
+
+Generate fresh secrets (signed and verified HS256 anon/service_role JWTs +
+random DB/SMTP/dashboard/minio/S3/analytics/realtime/meta values):
+
+```sh
+# Secret-ref mode (default; creates supabase-jwt, supabase-db, ... in the namespace)
+bash scripts/generate-secrets.sh --namespace supabase --apply
+
+# Literal-values mode (chart creates its Secrets; the output contains live
+# credentials - write it with --values-out to a mode-600 file and do not commit)
+bash scripts/generate-secrets.sh --mode values --values-out values-secrets.yaml
+```
+
+Do not set both `secretRef` and literal values for a block; render fails with
+an actionable message. `supabase-ezapp.yaml` embeds the same safe defaults, so
+run the script (for namespace `supabase`) **before**
+`kubectl apply -f supabase-ezapp.yaml`. See [PORTING.md](./PORTING.md) for the
+Secret/keys table, gateway SSO/admin-surface changes and rotation checklist.
+
 ## Usage example
 
 > For this section we're using Minikube and Docker to create a Kubernetes cluster
@@ -29,11 +59,17 @@ The database configuration we provide is an example using only one master. If yo
     helm repo add supabase https://supabase-community.github.io/supabase-kubernetes
     ```
   
-3. Install Supabase:
+3. Provide credentials and install Supabase (the chart no longer ships working
+   defaults; see "PCAI credential hardening" above):
 
     ```bash
-    helm install demo supabase/supabase
+    bash scripts/generate-secrets.sh --namespace default --secret-prefix supabase --apply
+    helm install demo ./supabase --namespace default
     ```
+   (The default `secretRef`s use the `supabase-*` prefix, so
+   `--secret-prefix supabase` works for any release name. If you pick a different
+   prefix, create it with `--values-out <file>` and pass the snippet with `-f <file>`;
+   or use `--mode values --values-out values-secrets.yaml` and `-f values-secrets.yaml`.)
 
 4. The first deployment can take some time to complete (especially auth service). You can view the status of the pods using:
 
@@ -57,9 +93,10 @@ The database configuration we provide is an example using only one master. If yo
 
 5. Open Supabase Studio in your browser: http://supabase.local
 
-   Use the **default credentials** below (for local development only):
-   - **Username:** `supabase`
-   - **Password:** `this_password_is_insecure_and_should_be_updated`
+   Studio is protected by platform SSO (`oauth2-proxy`) at the gateway and by
+   Kong dashboard basic-auth. Use the `secret.dashboard.username/password` you
+   generated with `scripts/generate-secrets.sh` (there is no default password;
+   the old upstream demo-password note is obsolete).
 
 6. Uninstall Supabase example:
 
@@ -85,22 +122,35 @@ If you want to use mail, consider to adjust the following values in `values.yaml
 
 ### JWT Secret
 
-We encourage you to use your own JWT keys by generating a new Kubernetes secret and reference it in `values.yaml`:
+JWT keys are supplied either through `secret.jwt.secretRef` (default:
+`supabase-jwt`) or as literal values with `secret.jwt.secretRef: ""`. The
+recommended generator creates a random JWT secret and an HS256-signed
+`anon`/`service_role` pair (and verifies the signatures):
+
+```sh
+bash scripts/generate-secrets.sh --namespace supabase --apply          # secretRef mode
+bash scripts/generate-secrets.sh --mode values                         # literal values
+```
+
+If you generate them yourself:
 
 ```yaml
 secret:
   jwt:
+    secretRef: ""          # clear the default secretRef to use literals
     anonKey: <new-anon-jwt>
     serviceKey: <new-service-role-jwt>
-    secret: <jwt-secret>
+    secret: <jwt-secret>   # >= 32 chars; openssl rand 64 | base64
 ```
 
-> 32 characters long secret can be generated with `openssl rand 64 | base64`
-> You can use the [JWT Tool](https://supabase.com/docs/guides/self-hosting/docker#generate-and-configure-api-keys) to generate anon and service keys.
+> The render-time validation rejects the compromised values from earlier chart
+> revisions and checks HS256/role/expiry; it cannot verify the HMAC signature -
+> the helper script does. You can also use the
+> [JWT Tool](https://supabase.com/docs/guides/self-hosting/docker#generate-and-configure-api-keys).
 
 ### SMTP Secret
 
-Connection credentials for the SMTP mail server will also be provided via Kubernetes secret referenced in `values.yaml`:
+SMTP credentials default to `secret.smtp.secretRef: supabase-smtp` (keys `username`, `password`). Mail sending is disabled by default (`GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"`); replace the generated placeholder SMTP values before enabling mail. Literal mode requires `secret.smtp.secretRef: ""`:
 
 ```yaml
 secret:
@@ -111,7 +161,7 @@ secret:
 
 ### DB Secret
 
-DB credentials will also be stored in a Kubernetes secret and referenced in `values.yaml`:
+DB credentials default to `secret.db.secretRef: supabase-db` (keys `password`, `database`). Literal mode requires `secret.db.secretRef: ""`:
 
 ```yaml
 secret:
@@ -126,18 +176,26 @@ The secret can be created with kubectl via command-line:
 
 ### Dashboard secret
 
-By default, a username and password is required to access the Supabase Studio dashboard. Simply change them at:
+Studio is behind the platform SSO gate at the gateway, and Kong dashboard
+basic-auth uses `secret.dashboard.username/password` behind it. Supply them via
+`secret.dashboard.secretRef` (default: `supabase-dashboard`) or literal values
+(`secret.dashboard.secretRef: ""`). There is no default password; generate one
+with `scripts/generate-secrets.sh`. The VirtualService no longer injects the
+Basic credential at the edge, so the browser prompts for the Kong dashboard
+credentials after SSO.
 
 ```yaml
 secret:
   dashboard:
+    secretRef: ""          # literal mode (keep the default secretRef for secret mode)
     username: supabase
-    password: this_password_is_insecure_and_should_be_updated
+    password: <generated-password>
+    openAiApiKey: ""       # optional
 ```
 
 ### Analytics secret
 
-A new logflare secret API key is required for securing communication between all of the Supabase services. To set the secret, generate a new 32 characters long secret similar to the step [above](#jwt-secret).
+A new logflare secret API key is required for securing communication between all of the Supabase services. Defaults to `secret.analytics.secretRef: supabase-analytics`; use `scripts/generate-secrets.sh` (or literal mode with `secret.analytics.secretRef: ""`).
 
 ```yaml
 secret:
@@ -148,7 +206,7 @@ secret:
 
 ### S3 secret
 
-Supabase storage supports the use of S3 object-storage. To enable S3 for Supabase storage:
+Defaults to `secret.s3.secretRef: supabase-s3` (keys `keyId`, `accessKey`) and `secret.minio.secretRef: supabase-minio` (bundled MinIO root `user`, `password`). Use `scripts/generate-secrets.sh`; literal mode requires each block's `secretRef: ""`. Supabase storage supports the use of S3 object-storage. To enable S3 for Supabase storage:
 
 1. Set S3 key ID and access key:
   ```yaml

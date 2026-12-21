@@ -29,6 +29,25 @@ hpe-ezua/type: vendor-service
 
 Added file.
 
+## Security hardening (PCAI, 2026-12)
+
+- `authentication.anonymous_access.enabled` changed from `true` to `false`.
+- `authorization.admin_list.enabled` changed from `false` to `true` with user
+  `weaviate-api-key-admin` so the API-key identity has admin rights.
+- Added `apiKeyAuth` values block (enabled: true; generated key in Secret
+  `weaviate-api-keys`, or `existingSecret`).
+- Added `templates/weaviateApiKeySecret.yaml` (lookup-preserved random key,
+  `helm.sh/resource-policy: keep`).
+- `templates/weaviateStatefulset.yaml` injects `AUTHENTICATION_APIKEY_ENABLED`,
+  `AUTHENTICATION_APIKEY_ALLOWED_KEYS`, `AUTHENTICATION_APIKEY_USERS` and adds a
+  secret checksum annotation.
+- `templates/weaviateConfigMap.yaml` validates rbac/admin_list exclusivity and
+  duplicate `AUTHENTICATION_APIKEY_*` env configuration (fail closed).
+- Added `templates/NOTES.txt` with key retrieval instructions.
+- No Istio AuthorizationPolicy: the endpoint is a REST/gRPC API for SDK clients
+  (oauth2-proxy would break them); API-key authentication is the gate. See
+  `17.4.5/README.md`.
+
 
 # HPE notes
 

@@ -3734,8 +3734,10 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"        # confirm the cluster's ext-authz provider name
+    # SECURITY: must match the ingress gateway workloads ("component: proxy"
+    # matched nothing and left the AuthorizationPolicy inert).
     matchLabels:
-      component: "proxy"
+      istio: "ingressgateway"
 
 # hpe-ezua labels applied to ALL workloads via the chart's dify.ud.labels
 labels:

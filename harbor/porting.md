@@ -17,9 +17,9 @@ Below are main benefits of deploying Harbor on-premises
 - Cost Savings: No cloud egress fees or vendor lock-in. Uses your existing on-prem infrastructure efficiently.
 
 ## What changes required?
-- Download the latest helm chart via this [link](https://helm.goharbor.io/harbor-1.17.0.tgz)
+- Download the latest helm chart via this [link](https://helm.goharbor.io/harbor-1.18.0.tgz)
 ```sh
-wget https://helm.goharbor.io/harbor-1.17.0.tgz
+wget https://helm.goharbor.io/harbor-1.18.0.tgz
 ```
 
 - Refer to this [instruction](https://github.com/HPEEzmeral/byoa-tutorials/tree/main/tutorial#configuring-hpe-ezua-labels) to integrate application helm chart to deploy on PCAI via Bring Your Own Application feature. 
@@ -247,6 +247,93 @@ f44f286046d9: Pushed
 latest: digest: sha256:d93af1ffa3c9dcaf136ae9cbf575d834dc049b6ba33f7edb0711909e2e54467b size: 527
 ```
 
+## Credentials (security hardening)
+
+**No working credentials ship in this chart.** The previous values carried the
+upstream demo defaults (admin password, 16-char encryption key, internal DB
+password, external DB/Swift passwords, internal registry password). They are
+removed and rejected at render time by `templates/ezua/validate.yaml`
+(compared by SHA-256; plaintext not stored).
+`helm lint` / `helm template` pass with the defaults below; pods fail closed
+until the referenced Secrets exist.
+
+### Default: existing Secrets + auto-generated internals
+
+| Credential | Default behavior |
+|---|---|
+| Harbor admin password | Read from `harbor-core-credentials` key `HARBOR_ADMIN_PASSWORD` (`existingSecretAdminPassword` default). Create the Secret before install. |
+| Registry internal credentials | Read from `harbor-registry-credentials` keys `REGISTRY_PASSWD` + `REGISTRY_HTPASSWD` (`registry.credentials.existingSecret` default). |
+| Internal Postgres password | `database.internal.password: ""` - the chart generates a random 32-char password on first install, persists it in the database Secret, and core/pre-upgrade/exporter read it from that Secret (reused on upgrade via lookup). Set a >=12-char literal to pin it. |
+| `secretKey` (16 chars) | `""` - the chart generates a random 16-char key on first install and reuses the existing value on upgrades (lookup of the core Secret). |
+| `core.secret`, `jobservice.secret`, `registry.secret`, CSRF | Already auto-generated/persisted by the chart (upstream behavior). |
+| External DB / Swift / S3 | Placeholders removed; `validate.yaml` requires a real password or `existingSecret` only when the backend is selected. |
+
+Create the two Secrets (random admin + registry passwords, bcrypt htpasswd
+line; requires `htpasswd` from `apache2-utils` or the python `bcrypt`
+module):
+
+```sh
+# from the chart directory (1.18.0/ or the extracted harbor/ chart)
+bash scripts/generate-secrets.sh --namespace harbor --apply
+helm upgrade --install harbor ./1.18.0 -n harbor
+```
+
+Without `--apply` the script prints the Secret manifests (pipe to
+`kubectl apply -f -`). It never prints the admin/registry passwords in
+`--apply` mode. The Secret names and keys match the chart's default
+`existingSecret*` values.
+
+Literal-values mode (no pre-created Secrets; the chart renders its own
+registry htpasswd Secret, and the snippet sets a strong admin password, a
+fixed 16-char secretKey and a random DB password):
+
+```sh
+bash scripts/generate-secrets.sh --mode values --values-out harbor-values.yaml
+chmod 600 harbor-values.yaml
+helm upgrade --install harbor ./1.18.0 -n harbor -f harbor-values.yaml
+```
+
+Do not mix `existingSecret*` and literal secrets: render fails with an explicit
+message. `bash scripts/generate-secrets.sh --help` documents all options.
+
+### Rotation (any deployment that used the old defaults)
+
+The old demo values are in git history and in the old archive; treat them as
+compromised for any deployed instance:
+- `harborAdminPassword` (old demo admin password): set a new admin password. If
+  Harbor already initialised, change it in the portal/API or via the admin
+  password secret before restarting; rotate `harbor-core-credentials`.
+- `database.internal.password` (if it was the old demo value): change the
+  Postgres password (re-init or `ALTER USER`) and update the database Secret
+  values.
+- `registry.credentials.password` (old demo value): rotate the registry
+  htpasswd + core/jobservice secret; recreate `harbor-registry-credentials`.
+- `secretKey`: rotating it changes the encryption key - existing encrypted
+  data/tokens may need re-creation; set the new 16-char key and update the core
+  Secret.
+- External DB/Swift passwords and any external S3 keys copied from values.
+- The old `harbor-ha-1.18.0.tgz` embedded the old values; the rebuilt archive
+  carries the sanitized `values.yaml` and `templates/ezua/validate.yaml`.
+
+### Gateway exposure / authentication (remaining risk)
+
+Unlike most ported frameworks this chart ships **no AuthorizationPolicy OIDC/SSO
+gate** and Harbor uses its own `db_auth` login (`HARBOR_AUTH_MODE=db_auth`).
+The VirtualService exposes Harbor through `ezaf-gateway`; access control is the
+Harbor admin password/accounts. No OIDC/Keycloak redirect was added (see
+Notes). Before broad exposure, add an oauth2-proxy AuthorizationPolicy (or
+configure Harbor OIDC) and consider TLS; that is a separate follow-up outside
+this credential-hardening change. At minimum rotate the admin password from any
+demo default and restrict the endpoint.
+
 ## Notes
 - Redirect URL into keycloak is optional and not added yet
 - TLS is not enabled
+- Credentials: see "Credentials (security hardening)" above. The tracked
+  `harbor-ha-1.18.0.tgz` is rebuilt from `1.18.0/` with `helm package` after
+  values/template changes; verify it contains `scripts/generate-secrets.sh`
+  and `templates/ezua/validate.yaml`.
+- The previous `harbor-1.17.0.tgz` / `1.17.0/` chart was removed in the 2026-12-21
+  security wave: it carried upstream demo defaults (`Harbor12345`,
+  `harbor_registry_password`, `not-a-secure-key`, ...) and is superseded by 1.18.0.
+  It remains in git history; do not re-import it.

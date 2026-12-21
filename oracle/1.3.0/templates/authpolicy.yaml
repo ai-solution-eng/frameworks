@@ -13,7 +13,5 @@ spec:
             hosts:
             - {{ .Values.ezua.virtualService.endpoint }}
   selector:
-    {{- with .Values.ezua.authorizationPolicy.matchLabels }}
     matchLabels:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      {{- toYaml (.Values.ezua.authorizationPolicy.matchLabels | default (dict "istio" "ingressgateway")) | nindent 6 }}

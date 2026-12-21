@@ -13,6 +13,26 @@ spec:
     - name: test-script
       image: {{ .Values.chartTests.dbInteraction.image | quote }}
       args: ['bash', '/app/entrypoint.sh']
+      env:
+        {{- if include "qdrant.apiKeyFromSecret" . }}
+        - name: QDRANT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ required "apiKey.valueFrom.secretKeyRef.name is required" .Values.apiKey.valueFrom.secretKeyRef.name }}
+              key: {{ required "apiKey.valueFrom.secretKeyRef.key is required" .Values.apiKey.valueFrom.secretKeyRef.key }}
+        {{- else if include "qdrant.secretEnabled" . }}
+        - name: QDRANT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "qdrant.fullname" . }}-apikey
+              key: {{ if include "qdrant.managedApiKey" . }}api-key{{ else }}read-only-api-key{{ end }}
+        {{- else if include "qdrant.readOnlyApiKeyFromSecret" . }}
+        - name: QDRANT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ required "readOnlyApiKey.valueFrom.secretKeyRef.name is required" .Values.readOnlyApiKey.valueFrom.secretKeyRef.name }}
+              key: {{ required "readOnlyApiKey.valueFrom.secretKeyRef.key is required" .Values.readOnlyApiKey.valueFrom.secretKeyRef.key }}
+        {{- end }}
       volumeMounts:
         - mountPath: /app
           name: test-script
@@ -76,11 +96,11 @@ data:
     {{- end }}
     {{- end }}
     API_KEY_HEADER=""
-    {{- if .Values.apiKey }}
-    API_KEY_HEADER="Api-key: {{ .Values.apiKey }}"
-    {{- else if .Values.readOnlyApiKey }}
-    API_KEY_HEADER="Api-key: {{ .Values.readOnlyApiKey }}"
-    {{- end }}
+    # The key is read from the chart-managed Secret at runtime so the test
+    # works with generated (apiKey: true), explicit and valueFrom keys alike.
+    if [ -n "${QDRANT_API_KEY:-}" ]; then
+      API_KEY_HEADER="Api-key: ${QDRANT_API_KEY}"
+    fi
 
     # Delete collection if exists
     curl -X DELETE -H "${API_KEY_HEADER}" $QDRANT_URL/collections/${QDRANT_COLLECTION}

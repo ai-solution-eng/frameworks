@@ -36,3 +36,6 @@ Oracle Databases SID, PDB name can be figured out by :
 
 ORACLE_SID=$(kubectl get  -o jsonpath="{.spec.template.spec.containers[?(.name == 'oracle-db')].env[?(.name == 'ORACLE_SID')].value }" deploy {{ template "fullname" . }})
 ORACLE_PDB=$(kubectl get  -o jsonpath="{.spec.template.spec.containers[?(.name == 'oracle-db')].env[?(.name == 'ORACLE_PDB')].value }" deploy {{ template "fullname" . }})
+
+Password for SYS/SYSTEM/PDBADMIN (ORACLE_PWD):
+  kubectl -n {{ .Release.Namespace }} get secret {{ default (include "fullname" .) .Values.existingSecret }} -o jsonpath="{.data.oracle_pwd}" | base64 -d; echo

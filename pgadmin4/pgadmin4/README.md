@@ -98,8 +98,14 @@ The command removes nearly all the Kubernetes components associated with the cha
 | `existingSecret` | The name of an existing secret containing the pgadmin4 default password and, optionally, Server Definitions. | `""` |
 | `secretKeys.pgadminPasswordKey` | Name of key in existing secret to use for default pgadmin credentials. Only used when `existingSecret` is set. | `"password"` |
 | `extraInitContainers` | Sidecar init containers to add to the pgadmin4 pod  | `"[]"` |
-| `env.email` | pgAdmin4 default email. Needed chart reinstall for apply changes | `chart@domain.com` |
-| `env.password` | pgAdmin4 default password. Needed chart reinstall for apply changes | `SuperSecret` |
+| `env.email` | pgAdmin4 default login email. Empty means placeholder `admin@<release>.invalid`; set a real address for production. Needed chart reinstall for apply changes | `""` |
+| `env.password` | pgAdmin4 default password. Empty means a random password generated on first install and stored in the release Secret; ignored when `existingSecret` is set. Never commit a real password here. Needed chart reinstall for apply changes | `""` |
+| `ezua.virtualService.endpoint` | PCAI endpoint host for the pgAdmin VirtualService | `pgadmin4.${DOMAIN_NAME}` |
+| `ezua.virtualService.istioGateway` | PCAI Istio gateway | `istio-system/ezaf-gateway` |
+| `ezua.authorizationPolicy.enabled` | Render the Istio AuthorizationPolicy (oauth2-proxy SSO) for the pgAdmin host | `true` |
+| `ezua.authorizationPolicy.namespace` | Namespace of the AuthorizationPolicy / gateway | `istio-system` |
+| `ezua.authorizationPolicy.providerName` | Istio CUSTOM provider; must be `oauth2-proxy` on PCAI | `oauth2-proxy` |
+| `ezua.authorizationPolicy.matchLabels` | Selector matching the live gateway pods | `{istio: ingressgateway}` |
 | `env.pgpassfile` | Path to pgpasssfile (optional). Needed chart reinstall for apply changes | `` |
 | `env.enhanced_cookie_protection` | Allows pgAdmin4 to create session cookies based on IP address | `"False"` |
 | `env.contextPath` | Context path for accessing pgadmin (optional) | `` |
@@ -152,7 +158,7 @@ Specify each parameter using the `--set key=value[,key=value]` argument to `helm
 
 ```console
 helm install my-release runix/pgadmin4 \
-  --set env.password=SuperSecret
+  --set existingSecret=pgadmin4-password
 ```
 
 Alternatively, a YAML file that specifies the values for the parameters can be
@@ -165,3 +171,26 @@ helm install my-release runix/pgadmin4 -f values.yaml
 > **Tip**: You can use the default [values.yaml](https://github.com/rowanruseler/helm-charts/blob/main/charts/pgadmin4/values.yaml) and look on [examples](https://github.com/rowanruseler/helm-charts/blob/main/charts/pgadmin4/examples/).
 
 [dpage/pgadmin4]: https://hub.docker.com/r/dpage/pgadmin4
+
+## PCAI / EzUA security notes
+
+This copy of the chart is deployed on HPE PCAI through the EzUA gateway. Changes made for PCAI:
+
+- **Gateway SSO gate:** `templates/ezua/authorizationpolicy.yaml` renders an Istio `AuthorizationPolicy` in `istio-system` with `selector.matchLabels: {istio: ingressgateway}`, `action: CUSTOM`, `provider: oauth2-proxy`, and `hosts: [<ezua.virtualService.endpoint>]`. This is the selector that matches the live gateway pods (`app=istio-ingressgateway,istio=ingressgateway`); a different selector selects nothing and leaves the host ungated. pgAdmin is a browser admin console with no token-API clients, so the whole host is gated.
+- **No hardcoded admin credentials:** the previous site-specific default email and weak published default password were removed. Behaviour now:
+  - `env.password` empty (default) + no `existingSecret` → a random 24-char password is generated on first install, stored in the release Secret (`<release>-pgadmin4`, key `password`), and reused on upgrade via Helm `lookup` so it does not rotate unexpectedly.
+  - `existingSecret` set → password is read from that Secret (key `secretKeys.pgadminPasswordKey`, default `password`), and no credential Secret is created by the chart. This is the recommended GitOps/production path.
+  - `env.email` empty (default) → login placeholder `admin@<release>.invalid`; set `env.email` to a real address for production.
+  - Retrieve a generated password:
+    ```bash
+    kubectl get secret -n <namespace> <release>-pgadmin4 -o jsonpath='{.data.password}' | base64 -d; echo
+    ```
+  - Pre-create an existing Secret:
+    ```bash
+    kubectl create secret generic pgadmin4-password -n <namespace> \
+      --from-literal=password="$(openssl rand -base64 24)"
+    # helm install ... --set existingSecret=pgadmin4-password --set env.email=you@example.com
+    ```
+  - pgAdmin creates the admin user in its PVC on first boot. Changing `env.email`/`env.password` later does **not** rename or reset an existing admin; use pgAdmin's own user management or start from a fresh PVC (and rotate any previously deployed default login).
+- **Pre-seeded server definitions:** `serverDefinitions.servers.firstServer` is an example entry (host `postgresql.postgres-test.svc.cluster.local`, user `postgres`, no password). It contains no credentials and only points pgAdmin at a server; override or disable `serverDefinitions` for your databases. The old `envVarsExtra` placeholder `PGADMIN_DEFAULT_SERVER_PASSWORD: your_postgres_password` was removed (it was not a pgAdmin setting and puts a dummy password in the pod env); if you need to inject DB secrets, use `envVarsExtra` with `valueFrom.secretKeyRef`.
+- **Set `env.email` and an `existingSecret` in your values file before import.**

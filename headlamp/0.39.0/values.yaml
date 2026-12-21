@@ -8,3 +8,9 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"
+    # Selector for the shared Istio ingress gateway in istio-system. Live gateway
+    # pods are labelled app=istio-ingressgateway,istio=ingressgateway; any other
+    # selector (e.g. the old app: headlamp) selects nothing and silently leaves
+    # this host without SSO.
+    matchLabels:
+      istio: "ingressgateway"

@@ -26,15 +26,18 @@ data:
     {{- end }}
     authMethod: internal
     authInternalUsers:
+      # Anonymous read is required for the HLS/WebRTC/RTSP players behind the gateway
+      # SSO. The Control API (action: api) is deliberately NOT granted to "any": it
+      # requires the publish credentials from the Secret. Any in-cluster caller can
+      # still read (read/playback); restrict the ports with a NetworkPolicy if needed.
       - user: any
         pass: ""
         ips: []
         permissions:
           - action: read
-          - action: api
           {{- if .Values.recording.enabled }}
           # The playback server requires its own permission; the gateway SSO
-          # is the real gate (same rationale as read/api being anonymous).
+          # is the real gate for browser playback at /playback/.
           - action: playback
           {{- end }}
       - user: {{ .Values.auth.publishUser | quote }}
@@ -43,6 +46,12 @@ data:
         permissions:
           - action: publish
           - action: read
+          # Control API (:9997) and the local playback server (:9996) are not
+          # anonymously reachable; use the publish credentials from the Secret.
+          - action: api
+          {{- if .Values.recording.enabled }}
+          - action: playback
+          {{- end }}
     paths:
       {{- if .Values.upstreams.enabled }}
       {{ .Values.upstreams.regex | quote }}:

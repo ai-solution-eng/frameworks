@@ -37,6 +37,11 @@ postgresql:
     password: "ThisIsNotASecurePassword"
 ```
 
+
+## PCAI security note (2026-12-21)
+
+In this PCAI tree the chart defaults no longer ship hardcoded credentials: `authentik.secret_key`, `authentik.postgresql.password` and `postgresql.auth.password` default to `""`. With the bundled PostgreSQL (default), the chart generates a random `AUTHENTIK_SECRET_KEY` (64 chars) and random PostgreSQL passwords in the release Secrets `<release>-authentik` and `<release>-authentik-db`, reusing them on upgrade. The placeholder values in the upstream example above (`ThisIsNotASecurePassword` etc.) are **not** defaults in this chart and must not be copied into a deployment; set them only if you deliberately want to supply your own values (or use `authentik.existingSecret`). See `porting.md` for the generation/existing-secret recipes, the admin-only gateway SSO gate (`ezua.authorizationPolicy`), and upgrade/rotation notes.
+
 ## Setting the authentik version
 
 > [!WARNING]

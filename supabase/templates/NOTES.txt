@@ -3,3 +3,14 @@ Thank you for installing {{ .Chart.Name }}!
 {{ if .Values.ingress.enabled }}
 Visit the Studio dashboard at http://{{ (index .Values.ingress.hosts 0).host }}
 {{- end }}
+{{- if .Values.secret.jwt.secretRef }}
+Credentials: this chart ships no working credentials. Credential blocks reference
+pre-created Secrets (default prefix "supabase": {{ .Values.secret.jwt.secretRef }},
+{{ .Values.secret.db.secretRef }}, ...). If pods are stuck in
+CreateContainerConfigError, create them from the chart directory with:
+  bash scripts/generate-secrets.sh --namespace {{ .Release.Namespace }} --apply
+(or pass a --mode values snippet with -f). See PORTING.md "Credentials".
+{{- end }}
+Study the gateway SSO/admin-surface notes in PORTING.md: Studio, pg-meta, /mcp
+and /docs now go through oauth2-proxy; the edge no longer injects the Kong
+dashboard Basic credential.

@@ -6,6 +6,13 @@
 # BEFORE IMPORT: replace REPLACE-WITH-NODE-B below (9 places) with the
 # node name from `kubectl get nodes`.
 # ============================================================
+# SECURITY: no working credentials ship in this chart (see porting.md Credentials).
+# Create harbor-core-credentials (HARBOR_ADMIN_PASSWORD) and
+# harbor-registry-credentials (REGISTRY_PASSWD, REGISTRY_HTPASSWD) in THIS
+# release namespace before install, e.g.:
+#   bash 1.18.0/scripts/generate-secrets.sh --namespace <ns> --apply
+# The internal DB password and secretKey are auto-generated and persisted.
+#
 # PCAI (HPE Private Cloud AI): application endpoint through the Istio gateway
 ezua:
   virtualService:
@@ -270,7 +277,7 @@ persistence:
     swift:
       authurl: https://storage.myprovider.com/v3/auth
       username: username
-      password: password
+      password: ""
       container: containername
       # keys in existing secret must be REGISTRY_STORAGE_SWIFT_PASSWORD, REGISTRY_STORAGE_SWIFT_SECRETKEY, REGISTRY_STORAGE_SWIFT_ACCESSKEY
       existingSecret: ""
@@ -306,9 +313,9 @@ persistence:
 # The initial password of Harbor admin. Change it from portal after launching Harbor
 # or give an existing secret for it
 # key in secret is given via (default to HARBOR_ADMIN_PASSWORD)
-existingSecretAdminPassword: ""
+existingSecretAdminPassword: "harbor-core-credentials"
 existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
-harborAdminPassword: "Harbor12345"
+harborAdminPassword: ""
 
 # The internal TLS used for harbor components secure communicating. In order to enable https
 # in each component tls cert files need to provided in advance.
@@ -399,7 +406,7 @@ logLevel: info
 caSecretName: ""
 
 # The secret key used for encryption. Must be a string of 16 chars.
-secretKey: "not-a-secure-key"
+secretKey: ""
 # If using existingSecretSecretKey, the key must be secretKey
 existingSecretSecretKey: ""
 
@@ -963,9 +970,12 @@ registry:
   relativeurls: false
   credentials:
     username: "harbor_registry_user"
-    password: "harbor_registry_password"
+    # SECURITY: no working registry internal password ships in this chart; the
+    # default reads REGISTRY_PASSWD + REGISTRY_HTPASSWD from this Secret, created
+    # per namespace with: bash 1.18.0/scripts/generate-secrets.sh --namespace <ns> --apply
+    password: ""
     # If using existingSecret, the key must be REGISTRY_PASSWD and REGISTRY_HTPASSWD
-    existingSecret: ""
+    existingSecret: "harbor-registry-credentials"
     # Login and password in htpasswd string format. Excludes `registry.credentials.username`  and `registry.credentials.password`. May come in handy when integrating with tools like argocd or flux. This allows the same line to be generated each time the template is rendered, instead of the `htpasswd` function from helm, which generates different lines each time because of the salt.
     # htpasswdString: "harbor_registry_user:$2a$05$IPnI.TSgP8ek1/ESjkULVemA.A3nSXPdN80ljsmcun7FtE3ViSYUq" # example string, bcrypt is the only accepted hashing algorithm in htpasswd here.
     htpasswdString: ""
@@ -1157,7 +1167,7 @@ database:
     #   image: busybox
     #   command: [ 'sh', '-c', "sleep 20" ]
     # The initial superuser password for internal database
-    password: "changeit"
+    password: ""
     # The size limit for Shared memory, pgSQL use it for shared_buffer
     # More details see:
     # https://github.com/goharbor/harbor/issues/15034
@@ -1184,7 +1194,7 @@ database:
     host: "192.168.0.1"
     port: "5432"
     username: "user"
-    password: "password"
+    password: ""
     coreDatabase: "registry"
     # if using existing secret, the key must be "password"
     existingSecret: ""

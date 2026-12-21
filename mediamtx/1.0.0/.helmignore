@@ -1,0 +1,8 @@
+# Patterns to ignore when building packages.
+.DS_Store
+*.tgz
+.git
+.gitignore
+README.md
+*.md
+values-*.yaml

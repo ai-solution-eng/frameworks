@@ -29,15 +29,15 @@ spec:
             host: {{ include "supabase.kong.fullname" . }}
             port:
               number: 8000
+    # Catch-all: Studio UI and every admin/DB/MCP/docs path. The AuthorizationPolicy
+    # no longer exempts these paths from oauth2-proxy, and the edge no longer
+    # injects the Kong dashboard Basic credential: users authenticate through the
+    # platform SSO gate, then to Kong's dashboard basic-auth with the dashboard
+    # credentials. Credentials are never rendered into the VirtualService, so no
+    # request path gets an unauthenticated admin header.
     - match:
         - uri:
             prefix: /
-      {{- if and .Values.secret.dashboard .Values.secret.dashboard.username .Values.secret.dashboard.password }}
-      headers:
-        request:
-          set:
-            Authorization: "Basic {{ printf "%s:%s" .Values.secret.dashboard.username .Values.secret.dashboard.password | b64enc }}"
-      {{- end }}
       route:
         - destination:
             host: {{ include "supabase.kong.fullname" . }}

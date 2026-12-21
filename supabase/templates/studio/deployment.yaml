@@ -87,6 +87,11 @@ spec:
                   {{- end }}
 
 
+            {{- if or .Values.secret.dashboard.openAiApiKey .Values.secret.dashboard.secretRef }}
+            # Optional: the key is optional:true so a custom dashboard Secret with
+            # only username/password (no openAiApiKey key) does not leave Studio in
+            # CreateContainerConfigError; an absent/empty value just disables
+            # Studio's OpenAI features.
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -97,6 +102,8 @@ spec:
                   name: {{ include "supabase.secret.dashboard" . }}
                   key: openAiApiKey
                   {{- end }}
+                  optional: true
+            {{- end }}
 
             - name: SUPABASE_ANON_KEY
               valueFrom:

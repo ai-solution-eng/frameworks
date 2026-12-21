@@ -86,12 +86,26 @@ priorityClassName: ""
 ##
 runtimeClassName: ""
 
-## Set default rootUser, rootPassword
-## rootUser and rootPassword is generated when not set
+## MinIO root credentials.
+##
+## Do NOT hardcode production credentials here. By default (both empty) the
+## chart generates a random rootUser (20 chars) and rootPassword (40 chars) on
+## first install and reuses the values already stored in the release Secret
+## ({{ include "minio.fullname" . }}-secret) on every upgrade. Read them with:
+##   kubectl get secret -n <namespace> <release>-minio \
+##     -o jsonpath='{.data.rootUser}' | base64 -d
+##   kubectl get secret -n <namespace> <release>-minio \
+##     -o jsonpath='{.data.rootPassword}' | base64 -d
+##
+## For GitOps/production, pre-create a Secret with keys rootUser and
+## rootPassword (generate with: openssl rand -base64 24 for the password) and
+## set existingSecret below. S3 API clients authenticate with access keys
+## (root credentials or per-user service-account keys), NOT with gateway SSO.
+##
 ## Distributed MinIO ref: https://min.io/docs/minio/linux/operations/install-deploy-manage/deploy-minio-multi-node-multi-drive.html
 ##
-rootUser: "admin-io"
-rootPassword: "MinIO$2K"
+rootUser: ""
+rootPassword: ""
 
 ## Use existing Secret that store following variables:
 ##
@@ -617,3 +631,17 @@ ezua:
     endpoint    : "minio.${DOMAIN_NAME}"
     endpointApi : "minio-api.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
+  # Gateway SSO for the MinIO Console host ONLY (endpoint above). The S3 API
+  # host (endpointApi) is intentionally not listed, because S3 clients present
+  # access keys and cannot complete an oauth2-proxy browser login. Requests to
+  # endpointApi therefore bypass oauth2-proxy and are authenticated by MinIO
+  # (root credentials / service-account keys). MinIO OIDC is disabled by
+  # default (see oidc.enabled), so Console users still sign in with MinIO
+  # credentials after the platform SSO gate. Set enabled=false only if the
+  # Console must be reachable without platform SSO.
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"

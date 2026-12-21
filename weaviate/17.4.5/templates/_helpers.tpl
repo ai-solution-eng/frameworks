@@ -294,3 +294,14 @@ Raft cluster configuration settings
     {{- fail "env.RAFT_METADATA_ONLY_VOTERS is true then .replicas size must be greater than env.RAFT_BOOTSTRAP_EXPECT" -}}
   {{- end -}}
 {{- end -}}
+
+{{/*
+Name of the Secret holding the Weaviate API key(s) and mapped user identities.
+*/}}
+{{- define "weaviate.apiKeySecretName" -}}
+{{- if .Values.apiKeyAuth.existingSecret -}}
+{{- .Values.apiKeyAuth.existingSecret -}}
+{{- else -}}
+weaviate-api-keys
+{{- end -}}
+{{- end -}}

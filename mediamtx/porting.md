@@ -1,11 +1,12 @@
 # Porting - MediaMTX
 
 Self-contained real-time media server for HPE Private Cloud AI: the **mediamtx**
-chart (v0.0.1, appVersion `bluenviron/mediamtx` 1.17.1) deploys MediaMTX —
+chart (v1.0.0, appVersion `bluenviron/mediamtx` 1.17.1) deploys MediaMTX —
 RTSP/RTMP/SRT/RTP ingest, HLS and WebRTC playback — behind one Istio
-`ezaf-gateway` endpoint at `https://mediamtx.${DOMAIN_NAME}`, with native
-streaming ports exposed through a MetalLB LoadBalancer, optional S3 (MinIO)
-recording via an rclone sidecar, and a recordings web UI. Deployed via the PCAI
+`ezaf-gateway` endpoint at `https://mediamtx.${DOMAIN_NAME}`, optional native
+streaming ports through a MetalLB LoadBalancer (`streamingService.enabled`,
+**off by default**), optional S3 (MinIO) recording via an rclone sidecar, and a
+recordings web UI. Deployed via the PCAI
 **Import Framework** button; `${DOMAIN_NAME}` is substituted by the platform at
 import time. The chart is written self-contained rather than ported from an
 upstream chart (see HPE notes).
@@ -46,12 +47,12 @@ ezua:
 |---|---|
 | Self-contained chart, no `st-common` dependency | No second kubeVersion/packaging dependency (see HPE notes) |
 | `kubeVersion: ">=1.25.0-0"` | Runs on PCAI's `v1.33.4-hpe1` — pre-release semver only satisfies a constraint that itself carries a pre-release component |
-| Probes on `api` port `9997` at `/v3/info` | The API server has no `/` route and the HLS root returns MediaMTX's default 404; `/v3/info` is a guaranteed-200 endpoint |
+| TCP probes on `api` port `9997` | The anonymous `any` user no longer has the `api` permission, so an unauthenticated `httpGet` to `/v3/info` would now return 401; a TCP connect check keeps probes working without weakening the Control API |
 | `api: true` | Enables the Control API (web dashboard/player + REST) — disabled by default in MediaMTX |
-| Publish auth via k8s Secret | Native ports are exposed; the password is injected as env, never stored in a ConfigMap |
-| Anonymous `any` = `read` + `api` (+ `playback`) | The HLS web player/dashboard sits behind oauth2-proxy SSO; requiring MediaMTX credentials there would cause double login prompts |
+| Publish + Control API auth via k8s Secret | The publish user (from `mediamtx-secret`) is the only identity allowed to publish and call the Control API; the password is injected as env, never stored in a ConfigMap |
+| Anonymous `any` = `read` (+ `playback` when recording) | The HLS web player sits behind oauth2-proxy SSO; requiring MediaMTX credentials there would cause double login prompts. The Control API (`api`) is deliberately NOT granted anonymously; browsers use read/playback only |
 | Corrected port map | SRT is `8890/UDP`, WebRTC ICE `8189/UDP`; RTP/RTCP `8000/8001` UDP added for UDP ingress; the ICE port name is `webrtc-udp` (k8s port names are RFC-1123 lowercase) |
-| `streamingService` LoadBalancer | Exposes native publish/read ports externally (RTSP/RTMP/SRT/RTP/WebRTC/HLS) |
+| `streamingService` LoadBalancer | **Opt-in (disabled by default)**; exposes native publish/read ports externally (RTSP/RTMP/SRT/RTP/WebRTC/HLS). Bypasses the gateway, so anonymous read is exposed on the LB — enable only with VPN/NetworkPolicy. |
 | `upstreams` + `metrics` toggles | Native MediaMTX features surfaced as easy chart options |
 
 ### PCAI integration
@@ -67,10 +68,15 @@ ezua:
   (LoadBalancerIPs feature gate off) — the helm value is recorded but the
   Service spec drops it, so IP pinning relies on the dedicated `/32` pool, which
   must exist before the Service is created.
-- **Reachability model:** HTTPS = read/HLS (SSO-protected); publishing = native
-  ports on the LB IP. The system is publicly exposed, but the LB IP is an
-  internal address — external publishers need the **VPN** or a public
-  **edge-NAT** to the LB IP.
+- **Reachability model:** HTTPS = read/HLS + WebRTC + playback + recordings UI
+  (SSO-protected at the gateway; the app has no per-user ACL and in-cluster
+  callers bypass SSO). Publishing and native readers use the MetalLB LB IP,
+  which is **opt-in** (`streamingService.enabled: false` by default) because
+  those ports bypass the gateway: read is anonymous there and only publish is
+  credential-protected. When enabled, external publishers need the **VPN** or a
+  public **edge-NAT** to the LB IP. The Control API (9997) requires the publish
+  credentials. No NetworkPolicy is shipped; restrict 9996/9997/8080 and the LB
+  IP at the network layer if untrusted pods/users share the cluster.
 
 ### Recording to S3
 
@@ -91,6 +97,20 @@ cannot exec anything in-container.
   `/playback/`) and a **recordings web UI** sidecar (`python:3.12-alpine`,
   list/download/delete archived segments at gateway `/recordings/`, deletes are
   PERMANENT) expose the recorded content behind the same SSO.
+- **Recordings UI hardening / limits:** the gateway SSO is authentication only;
+  the UI has **no per-user ACL** (any logged-in user can list, download and
+  permanently delete any stream's recordings; deletes are audit-logged with the
+  gateway `X-Forwarded-Email`/`X-Forwarded-User` when present). `ui/app.py`
+  validates paths/keys on every route, re-validates local segment paths with a
+  realpath containment check under `RECORD_LOCAL_DIR`, validates `Range`
+  against a strict bytes regex, caps S3 list responses at 8 MiB
+  (`UI_MAX_LIST_BYTES`) and rejects DTD/ENTITY declarations before XML parsing,
+  requires `Content-Type: application/json` + same-origin `Origin` on POST,
+  caps POST bodies at 64 KiB, validates `MINIO_ENDPOINT`/`PLAYBACK_API` as
+  `http(s)` URLs at startup, and returns generic error messages (details are
+  logged server-side). Residual: no CSRF token (the JSON content-type and Origin
+  checks force a CORS preflight / block cross-site form posts), no per-stream
+  ACL, and the sidecar port 8080 is reachable in-cluster without SSO.
 
 ### WebRTC real-time playback
 
@@ -151,9 +171,19 @@ cannot exec anything in-container.
 - **HTTPS is not a publish channel.** The gateway only proxies HTTP → HLS.
   Getting a stream *in* requires a native protocol (RTSP/RTMP/SRT/RTP/WebRTC)
   on a native port.
-- **SSO protects the web face.** `curl`/`ffplay` on the public URL are
-  redirected to Keycloak; only a logged-in browser (or an app with a token) can
-  read HLS publicly. In-cluster consumers use `mediamtx-svc.mediamtx` (no SSO).
+- **SSO protects the web face — and only the web face.** `curl`/`ffplay` on the
+  public URL are redirected to Keycloak; only a logged-in browser (or an app with
+  a token) can read HLS publicly. The gateway SSO is the only authentication for
+  the UI/playback/recordings routes, and the recordings UI has no per-user ACL
+  (any logged-in user can delete). In-cluster consumers use
+  `mediamtx-svc.mediamtx` (no SSO, anonymous read). The Control API (9997)
+  requires the publish credentials; probes are TCP.
+- **Native LB ports are opt-in and bypass SSO.** `streamingService.enabled`
+  defaults to `false`; when enabled, the LB exposes anonymous read plus
+  credential-protected publish. Restrict the LB IP with VPN/NetworkPolicy.
+- **No NetworkPolicy in the chart.** Ports 9996/9997/8080 on the ClusterIP are
+  reachable by any pod that can route to the namespace; add a NetworkPolicy /
+  AuthorizationPolicy if untrusted workloads share the cluster.
 - **RTSP-over-TCP through NAT.** ffmpeg publishing via RTSP/UDP dies after
   ~10s behind kube-proxy/NAT ("session timed out" / Broken pipe). Use
   `-rtsp_transport tcp` **in the output section** — placing it as an input

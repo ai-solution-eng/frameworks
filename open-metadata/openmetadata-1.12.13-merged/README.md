@@ -6,14 +6,7 @@ A Helm Chart for Open Metadata.
 
 ## Install OpenMetadata
 
-Assuming kubectl context points to the correct kubernetes cluster, first create kubernetes secrets that contain MySQL and Airflow passwords as secrets.
-
-```
-kubectl create secret generic mysql-secrets --from-literal=openmetadata-mysql-password=openmetadata_password
-kubectl create secret generic airflow-secrets --from-literal=openmetadata-airflow-password=admin
-```
-
-The above commands sets the passwords as an example. Change to any password of choice.
+No manual secret creation is required in this PCAI build: the chart generates (or reuses) all credentials in the parent-managed `openmetadata-credentials` Secret and wires MySQL, Airflow and OpenMetadata to it. For GitOps, pre-create `openmetadata-credentials` yourself (see "Security hardening" in the repository's `ReadMe.md` for the key list) and set `credentials.create=false`. Do not commit real credentials.
 
 Run the following command to install openmetadata with default configuration.
 
@@ -152,8 +145,8 @@ You can enable `gateway` alongside `ingress` during migration. Configure hostnam
 | openmetadata.config.authorizer.allowedDomains | list | `[]` | AUTHORIZER_ALLOWED_DOMAINS |
 | openmetadata.config.authorizer.principalDomain | string | `open-metadata.org` | AUTHORIZER_PRINCIPAL_DOMAIN |
 | openmetadata.config.authorizer.useRolesFromProvider | bool | `false` | AUTHORIZER_USE_ROLES_FROM_PROVIDER |
-| openmetadata.config.pipelineServiceClientConfig.auth.password.secretRef | string | `airflow-secrets` | AIRFLOW_PASSWORD |
-| openmetadata.config.pipelineServiceClientConfig.auth.password.secretKey | string | `openmetadata-airflow-password` | AIRFLOW_PASSWORD |
+| openmetadata.config.pipelineServiceClientConfig.auth.password.secretRef | string | `openmetadata-credentials` | AIRFLOW_PASSWORD |
+| openmetadata.config.pipelineServiceClientConfig.auth.password.secretKey | string | `airflow-admin-password` | AIRFLOW_PASSWORD |
 | openmetadata.config.pipelineServiceClientConfig.auth.username | string | `admin` | AIRFLOW_USERNAME |
 | openmetadata.config.pipelineServiceClientConfig.enabled | bool | `true` | |
 | openmetadata.config.pipelineServiceClientConfig.host | string | `http://openmetadata-dependencies-web:8080` | PIPELINE_SERVICE_CLIENT_ENDPOINT |
@@ -162,8 +155,8 @@ You can enable `gateway` alongside `ingress` during migration. Configure hostnam
 | openmetadata.config.pipelineServiceClientConfig.verifySsl | string | `no-ssl` | PIPELINE_SERVICE_CLIENT_VERIFY_SSL |
 | openmetadata.config.clusterName | string | `openmetadata` | OPENMETADATA_CLUSTER_NAME |
 | openmetadata.config.database.enabled | bool | `true` | |
-| openmetadata.config.database.auth.password.secretRef | string | `mysql-secrets` | DB_USER_PASSWORD |
-| openmetadata.config.database.auth.password.secretKey | string | `openmetadata-mysql-password` | DB_USER_PASSWORD |
+| openmetadata.config.database.auth.password.secretRef | string | `openmetadata-credentials` | DB_USER_PASSWORD |
+| openmetadata.config.database.auth.password.secretKey | string | `mysql-password` | DB_USER_PASSWORD |
 | openmetadata.config.database.auth.username | string | `openmetadata_user` | DB_USER|
 | openmetadata.config.database.databaseName | string | `openmetadata_db` | OM_DATABASE |
 | openmetadata.config.database.dbParams| string | `allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC` | DB_PARAMS |
@@ -193,9 +186,9 @@ You can enable `gateway` alongside `ingress` during migration. Configure hostnam
 | openmetadata.config.eventMonitor.batchSize | int | `10` | EVENT_MONITOR_BATCH_SIZE |
 | openmetadata.config.eventMonitor.pathPattern | list | `[/api/v1/tables/*,/api/v1/health-check]` | EVENT_MONITOR_PATH_PATTERN |
 | openmetadata.config.eventMonitor.latency | list | `[]` | EVENT_MONITOR_LATENCY |
-| openmetadata.config.fernetkey.value | string | `jJ/9sz0g0OHxsfxOoSfdFdmk3ysNmPRnH3TUAbz3IHA=` | FERNET_KEY |
-| openmetadata.config.fernetkey.secretRef | string | `` | FERNET_KEY |
-| openmetadata.config.fernetkey.secretKef | string | `` | FERNET_KEY |
+| openmetadata.config.fernetkey.value | string | `Empty String` (generated into openmetadata-credentials) | FERNET_KEY |
+| openmetadata.config.fernetkey.secretRef | string | `openmetadata-credentials` | FERNET_KEY |
+| openmetadata.config.fernetkey.secretKey | string | `openmetadata-fernet-key` | FERNET_KEY |
 | openmetadata.config.jwtTokenConfiguration.enabled | bool | `true` | |
 | openmetadata.config.jwtTokenConfiguration.rsapublicKeyFilePath | string | `./conf/public_key.der` | RSA_PUBLIC_KEY_FILE_PATH |
 | openmetadata.config.jwtTokenConfiguration.rsaprivateKeyFilePath | string | `./conf/private_key.der` | RSA_PRIVATE_KEY_FILE_PATH |
@@ -208,8 +201,8 @@ You can enable `gateway` alongside `ingress` during migration. Configure hostnam
 | openmetadata.config.openmetadata.idleThreadTimeout | string | `1 minute` | SERVER_IDLE_THREAD_TIMEOUT |
 | openmetadata.config.openmetadata.host | string | `openmetadata` | OPENMETADATA_SERVER_URL |
 | openmetadata.config.openmetadata.port | int | 8585 | SERVER_PORT |
-| openmetadata.config.pipelineServiceClientConfig.auth.password.secretRef | string | `airflow-secrets` | AIRFLOW_PASSWORD |
-| openmetadata.config.pipelineServiceClientConfig.auth.password.secretKey | string | `openmetadata-airflow-password` | AIRFLOW_PASSWORD |
+| openmetadata.config.pipelineServiceClientConfig.auth.password.secretRef | string | `openmetadata-credentials` | AIRFLOW_PASSWORD |
+| openmetadata.config.pipelineServiceClientConfig.auth.password.secretKey | string | `airflow-admin-password` | AIRFLOW_PASSWORD |
 | openmetadata.config.pipelineServiceClientConfig.auth.username | string | `admin` | AIRFLOW_USERNAME |
 | openmetadata.config.pipelineServiceClientConfig.auth.trustStorePath | string | `` | AIRFLOW_TRUST_STORE_PATH |
 | openmetadata.config.pipelineServiceClientConfig.auth.trustStorePassword.secretRef | string | `` | AIRFLOW_TRUST_STORE_PASSWORD |

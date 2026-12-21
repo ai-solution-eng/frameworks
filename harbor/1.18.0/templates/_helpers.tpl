@@ -124,7 +124,10 @@ app: "{{ template "harbor.name" . }}"
     {{- if and (not (empty $existingSecret)) (hasKey $existingSecret.data "POSTGRES_PASSWORD") -}}
       {{- .Values.database.internal.password | default (index $existingSecret.data "POSTGRES_PASSWORD" | b64dec) -}}
     {{- else -}}
-      {{- .Values.database.internal.password -}}
+      {{- /* No working default: generate once on first install; the database
+             Secret is the single source of truth and is reused on upgrades via
+             lookup above. Workloads read POSTGRES_PASSWORD from that Secret. */ -}}
+      {{- .Values.database.internal.password | default (randAlphaNum 32) -}}
     {{- end -}}
   {{- else -}}
     {{- .Values.database.external.password -}}

@@ -8,10 +8,42 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"
+    # Selector for the shared Istio ingress gateway in istio-system. Live gateway
+    # pods are labelled app=istio-ingressgateway,istio=ingressgateway; the old
+    # app: <fullname> selector selected nothing and left this host ungated.
+    matchLabels:
+      istio: "ingressgateway"
 phoenix:
   service:
     type: "ClusterIP"
   auth:
-    defaultAdminPassword: "super_secret_password"
+    # Hardcoded default admin password removed. The parent chart generates a random
+    # initial admin password in Secret "phoenix-admin-password" (key
+    # "admin-password", preserved across upgrades) and injects it through the
+    # subchart auth.secret valueFrom below. Read it with:
+    #   kubectl -n <ns> get secret phoenix-admin-password -o jsonpath='{.data.admin-password}' | base64 -d; echo
+    # Login: admin@localhost / that password (change it on first login).
+    defaultAdminPassword: ""
+    # Kept in sync with phoenix-helm 4.0.17 auth.secret defaults; only the
+    # PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD entry is wired to the generated
+    # Secret. Re-check this list when upgrading the phoenix-helm subchart.
+    # PHOENIX_POSTGRES_PASSWORD keeps the upstream embedded-postgres default
+    # ("postgres"); override it together with the postgresql/database settings (or
+    # use an external DB) for stronger DB credentials.
+    secret:
+      - key: "PHOENIX_SECRET"
+        value: ""
+      - key: "PHOENIX_ADMIN_SECRET"
+        value: ""
+      - key: "PHOENIX_POSTGRES_PASSWORD"
+        value: "postgres"
+      - key: "PHOENIX_SMTP_PASSWORD"
+        value: ""
+      - key: "PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD"
+        value: ""
+        valueFrom:
+          secretKeyRef:
+            name: phoenix-admin-password
+            key: admin-password
   ingress:
     enabled: false

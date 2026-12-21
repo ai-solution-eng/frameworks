@@ -11,9 +11,10 @@ spec:
     - to:
         - operation:
             hosts:
-            - {{ .Values.ezua.virtualService.endpoint }}
-            notPaths:
-            - /api/v1/*
+              - {{ .Values.ezua.virtualService.endpoint }}
+              {{- if .Values.ezua.collectorVirtualService.endpoint }}
+              - {{ .Values.ezua.collectorVirtualService.endpoint }}
+              {{- end }}
   selector:
     matchLabels:
-      app: ingressgateway
+      {{- toYaml (.Values.ezua.authorizationPolicy.matchLabels | default (dict "istio" "ingressgateway")) | nindent 6 }}

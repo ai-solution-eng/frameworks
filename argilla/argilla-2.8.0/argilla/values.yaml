@@ -36,15 +36,47 @@ ezua:
   # the release namespace is changed.
   # Also enables Argilla's "Sign in with Keycloak" button, which needs
   # https://<endpoint>/oauth/keycloak/callback in the Keycloak client's redirect URIs.
+  #
+  # The bridge binds SSO identities by (issuer, subject), not by username/email, and it
+  # accepts only Keycloak user ID/access tokens minted for this deployment. oauth2-proxy
+  # on PCAI injects the Keycloak ID token: typ "ID", aud = azp = the OIDC client id (ua).
+  # It fails closed at startup unless BOTH audience and clientId are configured:
+  #   - audience: expected token "aud" claim. Defaults to the OIDC client id
+  #     ("${OIDC_CLIENT_ID}", substituted by the platform; the aud of the PCAI ID token).
+  #     Set a different value only if you add a Keycloak Audience mapper that changes aud.
+  #   - clientId: expected token "azp" claim. Empty = ezua.oidc.client_id.
   sso:
     enabled: true
-    # OIDC issuer of the PCAI Keycloak realm (must match the token "iss" claim)
+    # OIDC issuer of the PCAI Keycloak realm (must match the token "iss" claim).
+    # https:// only; set allowHttpIssuer: true only for a test environment without TLS.
     issuer: "https://keycloak.${DOMAIN_NAME}/realms/UA"
+    # Expected token "aud" value (REQUIRED; the bridge fails closed at startup if unset
+    # or still an unsubstituted placeholder). The PCAI ID token has aud = the OIDC client
+    # id, so this defaults to the same placeholder as ezua.oidc.client_id.
+    audience: "${OIDC_CLIENT_ID}"
+    # Expected token "azp" / Keycloak client id. Empty = ezua.oidc.client_id.
+    clientId: ""
     # Allow http redirect URIs (only for testing without TLS)
     allowHttpRedirect: false
-    # Workspaces SSO users join on first login (created automatically)
+    # Allow an http:// issuer (only for testing without TLS)
+    allowHttpIssuer: false
+    # Workspaces SSO users may join. This is an allowlist: token workspace grants
+    # (argilla_workspace:<name>) are ignored unless the name is listed here. Missing
+    # workspaces are created on first login.
     allowedWorkspaces:
       - name: default
+    # Argilla role for newly created SSO users: annotator | admin | owner.
+    defaultRole: annotator
+    # Honour Keycloak CLIENT roles on the configured clientId:
+    #   argilla_role:annotator|admin|owner, argilla_workspace:<name>
+    # OFF by default. Realm roles are never read. The ID token oauth2-proxy injects
+    # normally carries no roles claims; to use this, add a Client roles mapper with
+    # "Add to ID token" on the Argilla client (or have the gateway inject an access
+    # token). If the token has no roles list for clientId, sync is skipped (no demotion).
+    # When role claims are present, Keycloak is authoritative for the user's Argilla role
+    # and workspace membership on each login; anyone who can assign those client roles in
+    # Keycloak can grant admin/owner.
+    allowRoleSync: false
     bridge:
       enabled: true
       usernameClaim: preferred_username

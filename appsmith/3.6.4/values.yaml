@@ -2,7 +2,15 @@
 redis:
   enabled: true
   auth:
-    enabled: false
+    # PCAI hardening: authenticate to the bundled Redis by default. With an
+    # empty password the Bitnami Redis subchart generates a random one and
+    # stores it in its own Secret (reused on upgrade via lookup); the Appsmith
+    # pod receives the password from that Secret at runtime. Set existingSecret
+    # to use a pre-created Secret instead (key: redis-password by default).
+    enabled: true
+    password: ""
+    existingSecret: ""
+    existingSecretPasswordKey: ""
   master:
     nodeSelector: {}
     disableCommands: []
@@ -25,7 +33,13 @@ mongodb:
     nameOverride: appsmith-mongodb
   auth:
     rootUser: root
-    rootPassword: password
+    # PCAI hardening: empty -> the Bitnami MongoDB subchart generates a random
+    # root password and stores it in its own Secret (reused on upgrade via
+    # lookup); Appsmith reads it from that Secret at runtime (see
+    # templates/deployment.yaml). Set existingSecret to use a pre-created
+    # Secret instead (keys: mongodb-root-password, mongodb-replica-set-key).
+    rootPassword: ""
+    existingSecret: ""
   replicaCount: 2
   architecture: "replicaset"
   replicaSetName: rs0
@@ -50,8 +64,15 @@ postgresql:
   enabled: false
   auth:
     username: root
-    password: password
-    postgresPassword: password
+    # PCAI hardening: empty passwords -> the Bitnami PostgreSQL subchart
+    # generates random passwords and stores them in its own Secret (reused on
+    # upgrade via lookup). When postgresql.enabled=true the Keycloak DB
+    # password is injected from that Secret at runtime. Set existingSecret to
+    # use a pre-created Secret instead (key: password for the custom user,
+    # postgres-password for the superuser).
+    password: ""
+    postgresPassword: ""
+    existingSecret: ""
     database: keycloak
   image:
     registry: docker.io
@@ -414,7 +435,14 @@ applicationConfig:
   APPSMITH_OAUTH2_GITHUB_CLIENT_ID: ""
   APPSMITH_OAUTH2_GITHUB_CLIENT_SECRET: ""
   APPSMITH_FORM_LOGIN_DISABLED: ""
-  APPSMITH_SIGNUP_DISABLED: ""
+  # PCAI hardening: self-service signup is disabled by default. Invited users
+  # can still sign up via invite, and instance administrators listed in
+  # APPSMITH_ADMIN_EMAILS can still bootstrap an admin account even with
+  # signup disabled. Set to "" to re-enable open signup (not recommended).
+  APPSMITH_SIGNUP_DISABLED: "true"
+  # CSV of instance-administrator emails. Set this before first login so the
+  # admin account can be created while signup is disabled; see README.
+  APPSMITH_ADMIN_EMAILS: ""
   APPSMITH_CLIENT_LOG_LEVEL: ""
   APPSMITH_MAIL_ENABLED: ""
   APPSMITH_MAIL_HOST: ""
@@ -429,17 +457,28 @@ applicationConfig:
   APPSMITH_RECAPTCHA_SITE_KEY: ""
   APPSMITH_RECAPTCHA_SECRET_KEY: ""
   APPSMITH_RECAPTCHA_ENABLED: ""
+  # Leave empty to let the chart build the connection strings from the bundled
+  # MongoDB / Redis Secrets (see templates/deployment.yaml). Set explicitly to
+  # point at an external database/cache.
   APPSMITH_DB_URL: ""
   APPSMITH_REDIS_URL: ""
+  # Encryption password/salt for datasource credentials. Set both to strong
+  # random values (e.g. openssl rand -hex 32) before first install and keep them
+  # stable: rotating them makes existing datasource credentials unreadable.
+  # They are intentionally left empty here (no working default is shipped).
   APPSMITH_ENCRYPTION_PASSWORD: ""
   APPSMITH_ENCRYPTION_SALT: ""
   APPSMITH_CUSTOM_DOMAIN: ""
   APPSMITH_DISABLE_IFRAME_WIDGET_SANDBOX: "false"
   APPSMITH_LICENSE_KEY: ""
-  APPSMITH_KEYCLOAK_DB_DRIVER: "postgresql"
-  APPSMITH_KEYCLOAK_DB_USERNAME: "postgres"
-  APPSMITH_KEYCLOAK_DB_PASSWORD: "<CHANGE_ME>"
-  APPSMITH_KEYCLOAK_DB_URL: "postgresql.postgresql.svc.cluster.local"
+  # Empty values are auto-filled by templates/configMap.yaml: when the bundled
+  # PostgreSQL is enabled they resolve to the enabled PostgreSQL service/user
+  # and the password is injected from its generated Secret at runtime; when it
+  # is disabled Keycloak falls back to the embedded H2 database.
+  APPSMITH_KEYCLOAK_DB_DRIVER: ""
+  APPSMITH_KEYCLOAK_DB_USERNAME: ""
+  APPSMITH_KEYCLOAK_DB_PASSWORD: ""
+  APPSMITH_KEYCLOAK_DB_URL: ""
 
 ezua:
   enabled: true

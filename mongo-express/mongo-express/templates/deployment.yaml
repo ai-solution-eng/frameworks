@@ -78,7 +78,7 @@ spec:
             - name: ME_CONFIG_MONGODB_ENABLE_ADMIN
               value: {{ .Values.mongodbEnableAdmin | quote }}
             {{- if .Values.mongodbEnableAdmin }}
-            {{- if and .Values.mongodbAdminUsername .Values.mongodbAdminPassword}}
+            {{- if and .Values.mongodbAdminUsername (or .Values.mongodbAdminPassword .Values.existingSecret)}}
             - name: MONGODB_USERNAME
               value: {{ .Values.mongodbAdminUsername | quote }}
             - name: MONGODB_PASSWORD
@@ -95,7 +95,7 @@ spec:
             {{- else }}
             - name: MONGODB_DATABASE
               value: {{ .Values.mongodbAuthDatabase | quote }}
-            {{- if and .Values.mongodbAuthUsername .Values.mongodbAuthPassword}}
+            {{- if and .Values.mongodbAuthUsername (or .Values.mongodbAuthPassword .Values.existingSecret)}}
             - name: MONGODB_USERNAME
               value: {{ .Values.mongodbAuthUsername | quote }}
             - name: MONGODB_PASSWORD

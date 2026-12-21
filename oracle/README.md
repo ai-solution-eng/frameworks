@@ -33,19 +33,38 @@ The following tables lists the configurable parameters of the Oracle  Database c
 | -------------------------------      | -------------------------------            | ---------------------------------------------------------- |
 | oracle_sid                           | Database name (ORACLE_SID)                 | FREE                                                    |
 | oracle_pdb                           | PDB name                                   | FREEPDB1                                                   |
-| oracle_pwd                           | SYS, SYSTEM and PDBADMIN password          | Prueba123                                             |
+| oracle_pwd                           | SYS, SYSTEM and PDBADMIN password          | (empty -> random password generated and preserved)    |
+| existingSecret                       | Name of an existing Secret with key `oracle_pwd` (skips chart Secret) | (none)                          |
 | oracle_characterset                  | The character set to use                   | AL32UTF8                                                   |
 | oracle_edition                       | The database edition                       | free                                                 |
 | persistence.size                     | Size of persistence storage                | 100g                                                       |
 | persistence.storageClass             | Storage Class for PVC                      | nfs-csi                                                   |
 | loadBalService                       | Create a load balancer service instead of NodePort | false                                              |
-| image                                | Image to pull                              | registry.oracle.com/database/free:latest |
+| image                                | Image to pull (pin a specific tag; `:latest` is mutable) | registry.oracle.com/database/free:latest |
 | imagePullPolicy                      | Image pull policy                          | Always                                                     |
 | imagePullSecrets                     | container registry login/password          |                                                            |
 | enable_archivelog                    | Set true to enable archive log mode when creating the database | false                                                      |
 
 
 > Modify the [values.yaml](values.yaml) file to customize the installation.
+
+## Access and credentials
+
+- **SSO:** the chart creates an Istio `AuthorizationPolicy` (`action: CUSTOM`, provider
+  `oauth2-proxy`) in `istio-system` for `ezua.virtualService.endpoint`, selected on
+  `istio: ingressgateway` (the label on the live gateway pods). The previous
+  `app: oracle-db` selector matched nothing, so the host was ungated.
+- **Database password:** `oracle_pwd` is no longer hardcoded. Leave it empty to generate a
+  random password on first install (stored in Secret `<fullname>` and preserved across
+  upgrades), or point `existingSecret` at your own Secret (key `oracle_pwd`); in that
+  case the chart does not create or overwrite a Secret. Read the generated password with:
+
+  ```bash
+  kubectl -n <ns> get secret <fullname> -o jsonpath='{.data.oracle_pwd}' | base64 -d; echo
+  ```
+
+- **Image:** the default `registry.oracle.com/database/free:latest` is a mutable tag; pin a
+  specific supported tag in your environment values for reproducible deployments.
 
 
 ## Persistence

@@ -12,10 +12,11 @@ provider installed, Qwen3-30B wired, chat app validated via UI and API. Durable 
 ## 1. What the overlay adds (PCAI-specific)
 
 - `templates/ezua/virtualService.yaml` — exposes Dify's nginx proxy (chart fullname service, port 80) as the tile endpoint
-- `templates/ezua/authorizationPolicy.yaml` — platform ext-authz (CUSTOM) on the proxy service
+- `templates/ezua/authorizationPolicy.yaml` — platform ext-authz (CUSTOM) on the proxy service; selector is `istio: ingressgateway` (the previous `component: proxy` never matched the gateway and left the policy inert)
+- `templates/ezua/validate.yaml` — fail-closed guard: rejects the old site-specific S3 key pair, requires S3 keys when `externalS3.enabled` (unless `useIAM`/`externalSecret`), and requires the AuthorizationPolicy selector to be `istio: ingressgateway`
 - `templates/_hpe-ezua.tpl` + `.Values.labels` — `hpe-ezua` labels on all workloads (via `dify.ud.labels`)
 - `templates/vast-ca-configmap.yaml` — optional CA ConfigMap (only if durable S3 is pursued; see Storage)
-- `values-pcai.yaml` — the overlay applied with `-f` (ezua, storage, CA mounts)
+- `values-pcai.yaml` — the overlay applied with `-f` (ezua, storage, CA mounts); **no S3 keys are stored in it**
 
 ## 2. Prerequisites
 
@@ -52,10 +53,31 @@ This is the config that gets all pods Running.
   Acceptable for a trial/demo; keep the pod warm during the demo.
 
 ### Durable S3 — Option 1 (only if a covered hostname exists)
-Set `externalS3.enabled: true`, fill `accessKey`/`secretKey` from `local-s3-secret`, set the CA (below),
+Set `externalS3.enabled: true`, supply `accessKey`/`secretKey` from `local-s3-secret` **from an untracked
+overlay file** (never in `values-pcai.yaml`; see "Credentials & known-public defaults"), set the CA (below),
 AND point `externalS3.endpoint` at a **`*.vastdata.com`** hostname the VAST S3 actually answers on in-cluster
 (verify with nslookup/curl from a pod first). Only then do both TLS layers pass. If no such hostname exists,
 this option is not achievable — use Option 2.
+
+`templates/ezua/validate.yaml` fails render if `externalS3.enabled` is true while `accessKey`/`secretKey` are
+empty (and `useIAM`/`externalSecret` is off), so a missing key can no longer silently render an unusable
+secret. The site-specific pair that used to be committed in `values-pcai.yaml` was removed; rotate it at the
+local-s3/VAST side if it was ever valid. Build the untracked overlay like this:
+
+```sh
+kubectl -n ezdata-system get secret local-s3-secret -o jsonpath='{.data.access-key}' | base64 -d > /tmp/s3.ak
+kubectl -n ezdata-system get secret local-s3-secret -o jsonpath='{.data.secret-key}' | base64 -d > /tmp/s3.sk
+umask 077
+cat > local-s3-values.yaml <<EOF
+externalS3:
+  enabled: true
+  accessKey: "$(cat /tmp/s3.ak)"
+  secretKey: "$(cat /tmp/s3.sk)"
+EOF
+chmod 600 local-s3-values.yaml
+helm upgrade dify ./dify -n dify -f values-pcai.yaml -f local-s3-values.yaml
+rm -f /tmp/s3.ak /tmp/s3.sk
+```
 
 Retrieve S3 keys / CA (admin-namespace; may be Forbidden on a scoped account):
 ```sh
@@ -117,6 +139,31 @@ Use `d1_dify_smoketest_notebook.py`. Fill:
 - `DIFY_API_BASE = https://dify.<domain>/v1`  (**https** — http returns 404)
 - `DIFY_APP_KEY  = app-...`  (the per-APP key from the app's **API Access** page; not the console login)
 
+## 7b. Credentials & known-public defaults
+
+No site-specific credentials are tracked in this repo anymore. The S3 key pair
+was removed from `values-pcai.yaml`; supply it from an untracked overlay (or
+`externalSecret`/`useIAM`) as described in Storage. Likewise, `ezua` credentials
+(the former PCAI defaults) are not part of this chart; access uses platform SSO
+via the now-effective AuthorizationPolicy (`istio: ingressgateway`).
+
+Dify's upstream chart still ships **known-public upstream defaults** (they were
+never PCAI-generated). They are left at upstream values so the chart renders and
+components agree, but override them for any non-demo deployment:
+
+| Value | Where | Note / override |
+|---|---|---|
+| `api.auth.internalApiKey` (and `global.internalApiKey`, `sandbox.auth.apiKey`, `pluginDaemon.auth.serverKey`, `agentBackend.auth.apiToken`, `worker`/`agent` consumers) | `values-pcai.yaml` / `values.yaml` | Known-public inter-component key; set consistent random values (e.g. `openssl rand -base64 42`) across all components, or set `global.internalApiKey` |
+| `agentBackend.auth.serverSecretKey` | `values-pcai.yaml` | Base64 of a public dev string; override (`python -c 'import secrets; print(secrets.token_urlsafe(32))'`) |
+| `postgresql.global.postgresql.auth.postgresPassword` / `username`/`password`; `redis.auth.password`; `weaviate` keys; `externalPostgres`/`externalMysql`/`externalRedis` passwords | `values-pcai.yaml` / `values.yaml` | Upstream demo passwords (`difyai123456`, etc.); override or use the subcharts' `existingSecret` options. `postgresql.auth.password` is empty; the consumer uses `postgresPassword` unless a username is set |
+| `externalOSS`/`externalAzureBlobStorage`/`externalGCS`/`externalCOS`/`externalOBS`/`externalTOS` placeholder keys | `values-pcai.yaml` | Disabled by default; placeholders only |
+| Dify console login | Dify app | Dify keeps its own email/password auth (first visit creates the admin); the gateway SSO gate is separate — create a strong admin password |
+
+`templates/ezua/validate.yaml` rejects the old S3 pair and enforces the gateway
+selector; it intentionally still renders with the upstream demo defaults above
+(they are known-public and required for component agreement until you rotate
+them). Rotate them together before exposing Dify beyond a demo.
+
 ## 8. Known issues / caveats (consolidated)
 
 - **Plugin storage vs NFS colons** -> emptyDir default (Option 2). Ephemeral: reinstall provider on daemon restart.
@@ -127,7 +174,11 @@ Use `d1_dify_smoketest_notebook.py`. Fill:
 - **Sandbox** runs arbitrary code with no gVisor RuntimeClass on the trial -> unsandboxed at container level.
   Acceptable for a demo; note as a security caveat.
 - **Footprint** ~16 CPU pods (incl. embedded postgres/redis/weaviate), no GPU -> confirm namespace quota.
-- **Subcharts must be vendored** before import (see Build).
+- **Subcharts must be vendored** before import (see Build). The rebuilt
+  `dify-0.39.0-pcai.tgz` includes `charts/` (postgresql, redis, weaviate) and
+  the updated `values-pcai.yaml`, `templates/ezua/validate.yaml` and selector.
+- **Credentials**: no site-specific S3 keys in tracked values; known-public
+  upstream defaults remain and must be rotated for production (see 7b).
 
 ## 9. values.yaml — what changes
 

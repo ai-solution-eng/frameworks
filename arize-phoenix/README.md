@@ -9,7 +9,33 @@ The helm charts in this directory adapt the upstream Arize Phoenix chart for use
 ## Configuration
 ### Access
 
-After installation, the web UI can be accessed at the URL provided in the values file. By default, it's `phoenix.DOMAIN`. The default username is `admin@localhost` and the password is set in the values file. Note that the password will need to be changed on first login.
+After installation, the web UI is served at the URL from the values file (by default
+`phoenix.DOMAIN`) behind the PCAI gateway SSO. The in-app admin login is `admin@localhost`;
+the password is **not** stored in values. The chart generates a random initial password on
+first install in Secret `phoenix-admin-password` (key `admin-password`), preserved across
+upgrades:
+
+```bash
+kubectl -n <ns> get secret phoenix-admin-password -o jsonpath='{.data.admin-password}' | base64 -d; echo
+```
+
+Change it on first login. The previous hardcoded `super_secret_password` default is gone.
+
+### SSO and password notes
+
+- **SSO:** the `AuthorizationPolicy` is a CUSTOM `oauth2-proxy` policy in `istio-system`
+  selected via `ezua.authorizationPolicy.matchLabels`, defaulting to `istio: ingressgateway`
+  (the live gateway pods are labelled `app=istio-ingressgateway,istio=ingressgateway`). The old
+  `app: <fullname>` selector matched no pod (host ungated) and the stale `/api/v1/*`
+  `notPaths` carve-out is removed.
+- **Custom admin secret:** to manage the password yourself, pre-create
+  `phoenix-admin-password` with key `admin-password` (the chart reuses an existing value) or
+  override `phoenix.auth.secret` with your own `valueFrom`. Alternatively set
+  `phoenix.auth.defaultAdminPassword` to a value you supply in your own values.
+- **Residual upstream defaults:** the embedded PostgreSQL keeps the upstream `postgres`
+  password (`phoenix.database.postgres.password`, `phoenix.auth.secret[PHOENIX_POSTGRES_PASSWORD]`,
+  `phoenix.postgresql.*`); use an external DB or override those together for stronger DB
+  credentials.
 
 ### API Key Generation
 After logging in to Phoenix:

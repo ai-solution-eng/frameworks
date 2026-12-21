@@ -47,6 +47,25 @@ helm list -n <harbor-ns>                      # release name of A
 Pin A to the node it already runs on. If its PVs are node-local and live on
 another node, pinning A elsewhere will leave pods Pending.
 
+## 1b. Credentials (required before each import)
+
+No working credentials ship in the chart. Each HA release is an independent
+Harbor in its own namespace, so create both Secrets **in that namespace** before
+importing (admin password, registry password + bcrypt htpasswd; the internal DB
+password and `secretKey` are auto-generated and persisted by the chart):
+
+```bash
+bash 1.18.0/scripts/generate-secrets.sh --namespace harbor-a --apply   # for harbor-a
+bash 1.18.0/scripts/generate-secrets.sh --namespace harbor-b --apply   # for harbor-b
+```
+
+(From an extracted package: `bash scripts/generate-secrets.sh --namespace <ns> --apply`.)
+Keep the two admin/registry passwords distinct. The old values files embedded
+the upstream demo defaults; those are removed and rejected by
+`templates/ezua/validate.yaml`. See `porting.md` "Credentials (security hardening)"
+(including rotation and the remaining SSO/OIDC exposure note). Do not commit
+generated values.
+
 ## 2. Install or upgrade harbor-a (active)
 
 Import Framework: name `harbor-a`, namespace `harbor-a`, upload `harbor-1.18.0.tgz`, and paste

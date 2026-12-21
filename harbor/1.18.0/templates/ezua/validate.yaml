@@ -1,0 +1,124 @@
+{{- /*
+Credential validation for the Harbor chart.
+
+No working credentials ship in this chart:
+  - admin password: existingSecretAdminPassword="harbor-core-credentials" by
+    default (key HARBOR_ADMIN_PASSWORD); create the Secret with
+    scripts/generate-secrets.sh before install, or switch to literal mode.
+  - internal DB password: empty => generated once on first install and reused
+    on upgrades (database Secret is the single source of truth).
+  - secretKey: empty => generated once and reused on upgrade (lookup of the
+    core Secret).
+  - registry internal credentials: existingSecret="harbor-registry-credentials"
+    by default (keys REGISTRY_PASSWD, REGISTRY_HTPASSWD).
+  - external DB / swift storage / external S3 keys: must be supplied when the
+    backend is enabled; placeholders were removed.
+
+This template rejects the old demo values (by SHA-256; plaintext not stored),
+conflicting secretRef+literal combinations, and weak/missing values with
+actionable messages. See porting.md "Credentials".
+*/ -}}
+{{- $compromisedHashes := list
+  "1bc46a56f703f5b4a348ee13d6c3f79b499ad52b2a33e943c65a47e6aee51ead"
+  "102975270cc9b8a4a587184d0f6e56ad7a12a0d5b0816b25689412d5ec3f82b8"
+  "00810cf8b94d6fcb9c5de484d3bec4187620b3e2876e59aab90d852fe0f18fb6"
+  "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+  "444f4db4377cd71a4dfad376cd2491e34a1c928e50bd1b2327372f27e4542a44"
+-}}
+{{- $all := dict
+  "harborAdminPassword" .Values.harborAdminPassword
+  "secretKey" .Values.secretKey
+  "database.internal.password" .Values.database.internal.password
+  "database.external.password" .Values.database.external.password
+  "registry.credentials.password" .Values.registry.credentials.password
+  "persistence.imageChartStorage.swift.password" .Values.persistence.imageChartStorage.swift.password
+-}}
+{{- range $path, $value := $all }}
+  {{- $v := $value | default "" | toString }}
+  {{- if and $v (has (sha256sum $v) $compromisedHashes) }}
+    {{- fail (printf "harbor: %s is a demo/default credential from the previous chart revision and is considered compromised. Remove it and generate fresh credentials with 'bash scripts/generate-secrets.sh' (or supply your own strong values), then rotate any existing deployment - see porting.md Credentials." $path) }}
+  {{- end }}
+{{- end }}
+
+{{- /* Admin password */ -}}
+{{- $adminRef := .Values.existingSecretAdminPassword | default "" }}
+{{- $adminPw := .Values.harborAdminPassword | default "" }}
+{{- if $adminRef }}
+  {{- if $adminPw }}
+    {{- fail (printf "harbor: existingSecretAdminPassword=%q is set together with harborAdminPassword. Keep the existingSecret and empty harborAdminPassword (default), or set existingSecretAdminPassword to an empty string and provide a literal admin password." $adminRef) }}
+  {{- end }}
+{{- else }}
+  {{- if not $adminPw }}
+    {{- fail "harbor: existingSecretAdminPassword is empty and harborAdminPassword is not set - Harbor would get an empty admin password. Either set existingSecretAdminPassword to a Secret holding HARBOR_ADMIN_PASSWORD (create it with bash scripts/generate-secrets.sh --apply), or set harborAdminPassword to a strong password (>= 12 chars)." }}
+  {{- end }}
+  {{- if lt (len $adminPw) 12 }}
+    {{- fail (printf "harbor: harborAdminPassword is too short (%d chars, minimum 12). Use bash scripts/generate-secrets.sh or a strong password." (len $adminPw)) }}
+  {{- end }}
+{{- end }}
+
+{{- /* secretKey: 16 chars when literal; empty = chart generates+persists */ -}}
+{{- $keyRef := .Values.existingSecretSecretKey | default "" }}
+{{- $skey := .Values.secretKey | default "" }}
+{{- if and $keyRef $skey }}
+  {{- fail (printf "harbor: existingSecretSecretKey=%q is set together with secretKey. Keep the existingSecret and empty secretKey (default auto-generation), or clear existingSecretSecretKey to use a literal 16-char secretKey." $keyRef) }}
+{{- end }}
+{{- if $skey }}
+  {{- if ne (len $skey) 16 }}
+    {{- fail (printf "harbor: secretKey must be exactly 16 characters (got %d). Leave it empty to let the chart generate and persist a 16-char key on first install, or use bash scripts/generate-secrets.sh." (len $skey)) }}
+  {{- end }}
+{{- end }}
+
+{{- /* Database */ -}}
+{{- if eq .Values.database.type "internal" }}
+  {{- $dbPw := .Values.database.internal.password | default "" }}
+  {{- if and $dbPw (lt (len $dbPw) 12) }}
+    {{- fail (printf "harbor: database.internal.password is too short (%d chars, minimum 12). Leave it empty to let the chart generate and persist a 32-char password, or use a strong value (bash scripts/generate-secrets.sh)." (len $dbPw)) }}
+  {{- end }}
+{{- else }}
+  {{- $extRef := .Values.database.external.existingSecret | default "" }}
+  {{- $extPw := .Values.database.external.password | default "" }}
+  {{- if and $extRef $extPw }}
+    {{- fail (printf "harbor: database.external.existingSecret=%q is set together with database.external.password. Keep one: the existing Secret (key password) or a literal password." $extRef) }}
+  {{- end }}
+  {{- if and (not $extRef) (not $extPw) }}
+    {{- fail "harbor: database.type is external but neither database.external.existingSecret nor database.external.password is set. Supply the external database credentials - no demo password ships here." }}
+  {{- end }}
+  {{- if and $extPw (lt (len $extPw) 12) }}
+    {{- fail (printf "harbor: database.external.password is too short (%d chars, minimum 12)." (len $extPw)) }}
+  {{- end }}
+{{- end }}
+
+{{- /* Registry internal credentials */ -}}
+{{- $regRef := .Values.registry.credentials.existingSecret | default "" }}
+{{- $regPw := .Values.registry.credentials.password | default "" }}
+{{- $regHt := .Values.registry.credentials.htpasswdString | default "" }}
+{{- if $regRef }}
+  {{- if or $regPw $regHt }}
+    {{- fail (printf "harbor: registry.credentials.existingSecret=%q is set together with registry.credentials.password/htpasswdString. Keep the existingSecret (keys REGISTRY_PASSWD + REGISTRY_HTPASSWD, e.g. created by bash scripts/generate-secrets.sh --apply), or clear existingSecret to let the chart render the htpasswd secret from literal credentials." $regRef) }}
+  {{- end }}
+{{- else }}
+  {{- if and (not $regPw) (not $regHt) }}
+    {{- fail "harbor: registry.credentials.existingSecret is empty and neither registry.credentials.password nor htpasswdString is set - the internal registry would get empty credentials. Create harbor-registry-credentials with bash scripts/generate-secrets.sh, or clear existingSecret and set registry.credentials.username/password." }}
+  {{- end }}
+  {{- if and $regHt (not $regPw) }}
+    {{- fail "harbor: registry.credentials.htpasswdString is set without registry.credentials.password; core/jobservice still need the plaintext password (REGISTRY_CREDENTIAL_PASSWORD), so set username/password too or use existingSecret." }}
+  {{- end }}
+  {{- if and $regPw (lt (len $regPw) 12) }}
+    {{- fail (printf "harbor: registry.credentials.password is too short (%d chars, minimum 12). Use bash scripts/generate-secrets.sh or a strong password." (len $regPw)) }}
+  {{- end }}
+{{- end }}
+
+{{- /* Swift storage password (only when swift is selected) */ -}}
+{{- if eq .Values.persistence.imageChartStorage.type "swift" }}
+  {{- $swRef := .Values.persistence.imageChartStorage.swift.existingSecret | default "" }}
+  {{- $swPw := .Values.persistence.imageChartStorage.swift.password | default "" }}
+  {{- if and $swRef $swPw }}
+    {{- fail (printf "harbor: persistence.imageChartStorage.swift.existingSecret=%q is set together with swift.password. Keep one." $swRef) }}
+  {{- end }}
+  {{- if and (not $swRef) (not $swPw) }}
+    {{- fail "harbor: imageChartStorage.type is swift but neither swift.existingSecret nor swift.password is set. Supply the Swift/S3-compatible credentials - no demo password ships here." }}
+  {{- end }}
+  {{- if and $swPw (lt (len $swPw) 8) }}
+    {{- fail "harbor: persistence.imageChartStorage.swift.password is too short (minimum 8 chars); supply the real storage password." }}
+  {{- end }}
+{{- end }}

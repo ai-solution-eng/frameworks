@@ -227,8 +227,11 @@ terminationGracePeriodSeconds: 600
 # (https://www.weaviate.io/developers/weaviate/) for all
 # configuration.
 authentication:
+  # PCAI hardening: anonymous access is disabled by default. A credential is
+  # required for every request; by default API-key authentication is wired from
+  # the chart-managed Secret "weaviate-api-keys" (see apiKeyAuth below).
   anonymous_access:
-    enabled: true
+    enabled: false
   # This configuration allows to add API keys to Weaviate. This configuration allows only
   # plain text API Keys, if you want to store the API Keys in a Kubernetes secret you can
   # configure the same configuration with ENV Vars. Read the `env` section below on what
@@ -247,6 +250,8 @@ authentication:
   #   users:
   #     - api-key-user-readOnly
   #     - api-key-user-admin
+  # OIDC is optional; OIDC users/groups must be authorized via authorization
+  # (rbac or admin_list) before they can do anything.
   oidc:
     enabled: false
     # issuer: ''
@@ -255,21 +260,54 @@ authentication:
     # client_id: ''
 
 authorization:
+  # rbac and admin_list are mutually exclusive - enable only one. Do not enable
+  # rbac while admin_list is enabled (the chart refuses to render that combo).
   rbac:
     enabled: false
     # root_users:
     # - admin_user1
     # - admin_user2
+  # PCAI hardening: with anonymous access off and API-key auth on, the identity
+  # mapped to the generated key must be an admin so the key can manage the
+  # cluster. Keep this in sync with apiKeyAuth.users.
   admin_list:
-    enabled: false
-    # users:
-    # - admin_user1
-    # - admin_user2
-    # - api-key-user-admin
+    enabled: true
+    users:
+      - weaviate-api-key-admin
     # read_only_users:
     # - readonly_user1
     # - readonly_user2
     # - api-key-user-readOnly
+
+# PCAI hardening: API-key authentication with a chart-managed generated key.
+# With authentication.anonymous_access.enabled=false (default) Weaviate needs a
+# credential; this block wires AUTHENTICATION_APIKEY_ENABLED /
+# AUTHENTICATION_APIKEY_ALLOWED_KEYS / AUTHENTICATION_APIKEY_USERS into the
+# Weaviate container.
+#   enabled: true        create (or reuse) Secret "weaviate-api-keys" and
+#                        generate a random API key on first install; the key is
+#                        preserved across upgrades via lookup.
+#   existingSecret: ""   name of a pre-created Secret to read instead. It must
+#                        contain keys AUTHENTICATION_APIKEY_ALLOWED_KEYS
+#                        (comma-separated keys) and AUTHENTICATION_APIKEY_USERS.
+#                        Use this under helm-template GitOps (Argo CD), where
+#                        lookup cannot read the cluster and the generated key
+#                        would rotate on every render.
+#   users: "weaviate-api-key-admin"  comma-separated Weaviate identity mapped
+#                        to the key(s). Must be present in
+#                        authorization.admin_list.users (or your RBAC policy)
+#                        to have admin rights.
+# Retrieve the generated key after install:
+#   kubectl -n <ns> get secret weaviate-api-keys \
+#     -o jsonpath='{.data.AUTHENTICATION_APIKEY_ALLOWED_KEYS}' | base64 -d
+# Clients send it as "Authorization: Bearer <key>".
+# Set enabled: false only when you configure authentication yourself through
+# env/envSecrets (AUTHENTICATION_APIKEY_*), OIDC, or explicitly opt back into
+# anonymous access.
+apiKeyAuth:
+  enabled: true
+  existingSecret: ""
+  users: "weaviate-api-key-admin"
 
 query_defaults:
   limit: 100
@@ -341,6 +379,10 @@ env:
   ##########################
   # API Keys with ENV Vars #
   ##########################
+  # NOTE: with apiKeyAuth.enabled=true (default) the chart already injects
+  # AUTHENTICATION_APIKEY_ENABLED / ALLOWED_KEYS / USERS. Set
+  # apiKeyAuth.enabled=false before configuring API keys manually here, or the
+  # chart fails with a duplicate-configuration error.
   # If using ENV Vars to set up API Keys make sure to have `authentication.apikey` block commented out
   # to avoid any future changes. ENV Vars has priority over the config above `authentication.apikey`.
   # If using `authentication.apikey `the below ENV Vars will be used because they have priority,

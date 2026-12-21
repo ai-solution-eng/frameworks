@@ -6,6 +6,41 @@ ezua:
     istioGateway: "istio-system/ezaf-gateway"
   airflowApiServerVirtualService:
     endpoint: "open-metadata-airflow.${DOMAIN_NAME}"
+  # Gateway SSO (oauth2-proxy) AuthorizationPolicy configuration.
+  # selector MUST be {istio: ingressgateway}: the live gateway pods are
+  # labelled app=istio-ingressgateway,istio=ingressgateway.
+  authorizationPolicy:
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+    # Airflow web UI/API host (open-metadata-airflow.${DOMAIN_NAME}): gated by
+    # default. OpenMetadata talks to Airflow over the in-cluster Service
+    # (openmetadata-dependencies-api-server:8080), so pipeline deployment is not
+    # affected. External Airflow API clients using the gateway host would need
+    # the platform SSO session; disable this if you must expose the Airflow API
+    # token-only.
+    airflow:
+      enabled: true
+    # OpenMetadata UI+API host (open-metadata.${DOMAIN_NAME}): OFF by default.
+    # The UI and the token-authenticated REST API share this host; gating the
+    # host would redirect API/SDK/ingestion clients using OM bearer tokens to
+    # oauth2-proxy, and gating only UI paths is not feasible without a broad
+    # notPaths carve-out. Set enabled=true only if every client is a browser
+    # that can complete the platform SSO login.
+    openmetadata:
+      enabled: false
+
+# Credential management for this merged chart (parent-only; NOT app config).
+credentials:
+  # When true, the chart renders the `openmetadata-credentials` Secret holding
+  # all service credentials (MySQL root + app users, Airflow admin + metadata
+  # connection, Fernet/API/JWT keys). Existing values in that Secret, or legacy
+  # pre-upgrade secrets, are reused on upgrade; otherwise strong random values
+  # are generated. Set false if you pre-created `openmetadata-credentials`
+  # yourself with the keys documented in Readme.md (the chart then only
+  # references it). Never commit real credentials in values.
+  create: true
 
 
 # Values from OpenMetadata Dependencies helm chart
@@ -32,24 +67,67 @@ mysql:
     tag: 8.0.37-debian-12-r2
     pullPolicy: "Always"
   auth:
-    rootPassword: password    # to be provided by CI/CD
+    # All MySQL credentials come from the chart-managed `openmetadata-credentials`
+    # Secret (see credentials.create). No hardcoded root/user passwords.
+    #   mysql-root-password       -> root
+    #   mysql-password            -> openmetadata_user (Bitnami custom user)
+    #   airflow-mysql-password    -> airflow_user (created by initdb script)
+    # The legacy `mysql` / `mysql-secrets` / `airflow-mysql-secrets` Secrets are
+    # read once on upgrade so existing deployments keep matching DB passwords.
+    existingSecret: openmetadata-credentials
+    rootPassword: ""
+    username: openmetadata_user
+    database: openmetadata_db
+    password: ""
+    createDatabase: true
   primary:
     extraFlags: "--sort_buffer_size=10M"
     persistence:
       size: 50Gi
     service:
       nodePort: 3306
+    # Mount only the airflow_user password for the initdb script below.
+    extraVolumes:
+      - name: pcai-credentials
+        secret:
+          secretName: openmetadata-credentials
+          items:
+            - key: airflow-mysql-password
+              path: airflow-mysql-password
+    extraVolumeMounts:
+      - name: pcai-credentials
+        mountPath: /opt/pcai-credentials
+        readOnly: true
   initdbScripts:
-    init_openmetadata_db_scripts.sql: |
-      CREATE DATABASE openmetadata_db;
-      CREATE USER 'openmetadata_user'@'%' IDENTIFIED BY 'openmetadata_password';
-      GRANT ALL PRIVILEGES ON openmetadata_db.* TO 'openmetadata_user'@'%' WITH GRANT OPTION;
-      commit;
-    init_airflow_db_scripts.sql: |
-      CREATE DATABASE airflow_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-      CREATE USER 'airflow_user'@'%' IDENTIFIED BY 'airflow_pass';
+    # No credentials are embedded in SQL/ConfigMap: this .sh script reads the
+    # root password from the mounted password file and the airflow_user
+    # password from the mounted `openmetadata-credentials` Secret, then creates
+    # airflow_db and grants it to airflow_user. Runs only on first DB init.
+    init_airflow_db.sh: |
+      #!/bin/bash
+      set -euo pipefail
+      root_pw=""
+      if [ -n "${MYSQL_ROOT_PASSWORD_FILE:-}" ] && [ -f "${MYSQL_ROOT_PASSWORD_FILE}" ]; then
+        root_pw="$(cat "${MYSQL_ROOT_PASSWORD_FILE}")"
+      elif [ -f /opt/bitnami/mysql/secrets/mysql-root-password ]; then
+        root_pw="$(cat /opt/bitnami/mysql/secrets/mysql-root-password)"
+      fi
+      if [ -z "${root_pw}" ]; then
+        echo "ERROR: MySQL root password file not found; cannot initialise airflow_db" >&2
+        exit 1
+      fi
+      if [ ! -f /opt/pcai-credentials/airflow-mysql-password ]; then
+        echo "ERROR: /opt/pcai-credentials/airflow-mysql-password not mounted" >&2
+        exit 1
+      fi
+      airflow_pw="$(cat /opt/pcai-credentials/airflow-mysql-password)"
+      mysql -uroot -p"${root_pw}" <<SQL
+      CREATE DATABASE IF NOT EXISTS airflow_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      CREATE USER IF NOT EXISTS 'airflow_user'@'%' IDENTIFIED BY '${airflow_pw}';
+      ALTER USER 'airflow_user'@'%' IDENTIFIED BY '${airflow_pw}';
       GRANT ALL PRIVILEGES ON airflow_db.* TO 'airflow_user'@'%' WITH GRANT OPTION;
-      commit;
+      FLUSH PRIVILEGES;
+      SQL
 
 # OpenSearch Helm Dependency
 # you can find more details about this here https://artifacthub.io/packages/helm/opensearch-project-helm-charts/opensearch/2.12.2
@@ -83,15 +161,49 @@ airflow:
   createUserJob:
     useHelmHooks: false
     applyCustomEnv: false
-    
+    # Airflow admin password is generated in `openmetadata-credentials` (key
+    # airflow-admin-password; legacy `airflow-secrets` value reused on upgrade).
+    # The create-user job reads it via secretKeyRef and Kubernetes expands
+    # $(AIRFLOW_ADMIN_PASSWORD) in the args below, so no plaintext password
+    # appears in values or in the Job spec.
+    env:
+      - name: AIRFLOW_ADMIN_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: openmetadata-credentials
+            key: airflow-admin-password
+    args:
+      - "bash"
+      - "-c"
+      - |-
+        exec airflow users create "$@"
+      - --
+      - "-r"
+      - "{{ .Values.webserver.defaultUser.role }}"
+      - "-u"
+      - "{{ .Values.webserver.defaultUser.username }}"
+      - "-e"
+      - "{{ .Values.webserver.defaultUser.email }}"
+      - "-f"
+      - "{{ .Values.webserver.defaultUser.firstName }}"
+      - "-l"
+      - "{{ .Values.webserver.defaultUser.lastName }}"
+      - "-p"
+      - "$(AIRFLOW_ADMIN_PASSWORD)"
+
   migrateDatabaseJob:
     useHelmHooks: false
     applyCustomEnv: false
-  # Static secret key for Airflow webserver (strongly recommended for Airflow 3)
-  # Without this, JWT token authentication may fail between Airflow components
-  # Generate a new key with: openssl rand -hex 32
-  # Set to empty string (~) to auto-generate (not recommended for production)
-  webserverSecretKey: "a5f8c3e2d1b9a7f6e4c3b2a1f9e8d7c6b5a4f3e2d1c9b8a7f6e5d4c3b2a1f0e9"
+  # Airflow 3 secret material is generated/persisted in the parent-managed
+  # `openmetadata-credentials` Secret (keys: api-secret-key, jwt-secret,
+  # fernet-key, webserver-secret-key). The previous hardcoded
+  # `webserverSecretKey` value is removed; legacy Airflow secrets
+  # (<release>-fernet-key, <release>-api-secret-key, <release>-jwt-secret) are
+  # reused on upgrade so Airflow-encrypted data/connections stay readable.
+  apiSecretKeySecretName: openmetadata-credentials
+  jwtSecretName: openmetadata-credentials
+  fernetKeySecretName: openmetadata-credentials
+  webserverSecretKeySecretName: openmetadata-credentials
   # Use OpenMetadata Airflow image with Airflow 3
   images:
     airflow:
@@ -122,16 +234,20 @@ airflow:
     # Commenting out _PIP_ADDITIONAL_REQUIREMENTS following https://github.com/open-metadata/openmetadata-helm-charts/issues/519 issue
     - name: _PIP_ADDITIONAL_REQUIREMENTS
       value: "apache-airflow-providers-fab==2.4.4"
-  # Create admin user
+  # Create admin user. The old admin/admin defaults (and the example personal
+  # email) were removed: the password now comes from
+  # `openmetadata-credentials` (key airflow-admin-password) via the
+  # createUserJob env/args above; `password` stays empty here so no plaintext
+  # credential lives in values. Use a real admin email you control.
   webserver:
     defaultUser:
       enabled: true
       role: Admin
       username: admin
-      email: spiderman@superhero.org
-      firstName: Peter
-      lastName: Parker
-      password: admin
+      email: admin@open-metadata.org
+      firstName: Admin
+      lastName: User
+      password: ""
   # Disable internal PostgreSQL, use external MySQL
   postgresql:
     enabled: false
@@ -148,9 +264,15 @@ airflow:
   # Configure external MySQL database
   # Using downgraded FAB provider (2.4.4) to avoid CREATE INDEX IF NOT EXISTS issue
   data:
+    # Airflow metadata DB connection string is rendered from
+    # `openmetadata-credentials` key `connection`
+    # (mysql://airflow_user:<airflow-mysql-password>@mysql:3306/airflow_db).
+    # metadataConnection.pass stays empty so no plaintext DB password lives in
+    # values. The legacy `airflow-mysql-secrets` password is reused on upgrade.
+    metadataSecretName: openmetadata-credentials
     metadataConnection:
       user: airflow_user
-      pass: airflow_pass
+      pass: ""
       protocol: mysql
       host: mysql
       port: 3306
@@ -299,8 +421,8 @@ openmetadata:
       auth:
         username: openmetadata_user
         password:
-          secretRef: mysql-secrets
-          secretKey: openmetadata-mysql-password
+          secretRef: openmetadata-credentials
+          secretKey: mysql-password
       dbParams: "allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       maxSize: 50
       minSize: 10
@@ -334,9 +456,12 @@ openmetadata:
         auth:
           enabled: true
           username: admin
+          # Password for the Airflow admin user created by the createUserJob;
+          # generated in `openmetadata-credentials` (legacy `airflow-secrets`
+          # value reused on upgrade) so OpenMetadata can call the Airflow API.
           password:
-            secretRef: airflow-secrets
-            secretKey: openmetadata-airflow-password
+            secretRef: openmetadata-credentials
+            secretKey: airflow-admin-password
           trustStorePath: ""
           trustStorePassword:
             secretRef: ""
@@ -543,10 +668,16 @@ openmetadata:
       rsaprivateKeyFilePath: "./conf/private_key.der"
       jwtissuer: "open-metadata.org"
       keyId: "Gb389a-9f76-gdjs-a92j-0242bk94356"
+    # OpenMetadata FERNET_KEY. The previously committed default key was
+    # removed: the key is
+    # generated/persisted in `openmetadata-credentials` key
+    # `openmetadata-fernet-key` (legacy `openmetadata-fernetkey-secret` value
+    # reused on upgrade so existing encrypted connection secrets still decrypt).
+    # Leave `value` empty; do not commit a real key here.
     fernetkey:
-      value: "jJ/9sz0g0OHxsfxOoSfdFdmk3ysNmPRnH3TUAbz3IHA="
-      secretRef: ""
-      secretKey: ""
+      value: ""
+      secretRef: openmetadata-credentials
+      secretKey: openmetadata-fernet-key
     eventMonitor:
       enabled: true
       # Possible values are prometheus and cloudwatch

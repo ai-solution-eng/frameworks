@@ -45,8 +45,10 @@ serviceAccount:
 # option here and it will be merged in.
 mediamtxConfig:
   logLevel: info
-  # Enable the Control API server (web dashboard/player + REST API on api port
-  # 9997). The probes, dashboard and EZUA route all depend on this.
+  # Enable the Control API server (REST API on api port 9997). It is NOT exposed
+  # through the gateway, and the anonymous "any" user no longer has the "api"
+  # permission: Control API callers must authenticate with the publish credentials
+  # (auth.publishUser / Secret mediamtx-secret). Health probes are TCP checks.
   api: true
   # WebRTC: enabled by default in MediaMTX (signaling :8889/TCP, ICE :8189/UDP).
   # webrtcAdditionalHosts advertises extra IPs as ICE candidates to clients
@@ -85,10 +87,12 @@ upstreams:
 # ============================================================
 # Authentication
 # ============================================================
-# Credentials for MediaMTX-native publish/read (RTSP/RTMP/SRT/RTP over the
-# exposed LoadBalancer ports). They are stored in a k8s Secret and injected as
-# env vars, so the password never appears in the ConfigMap. Create the Secret
-# with scripts/create-auth-secret.sh.
+# Credentials for MediaMTX-native publish (RTSP/RTMP/SRT/RTP/WebRTC) and for the
+# Control API / local playback server. They are stored in a k8s Secret and
+# injected as env vars, so the password never appears in the ConfigMap. Create
+# the Secret with scripts/create-auth-secret.sh. Keep auth.enabled=true: the
+# publish user is the only identity allowed to call the Control API (the
+# anonymous "any" user has read/playback only).
 auth:
   enabled: true
   # Name of the Secret holding the publish credentials.
@@ -161,7 +165,10 @@ recording:
   ui:
     # Recordings web UI: list / download / delete archived segments via the
     # gateway at /recordings/ (SSO-protected). Manages ONLY the
-    # mediamtx-recordings bucket prefix — deletes are PERMANENT.
+    # mediamtx-recordings bucket prefix — deletes are PERMANENT. SSO is the only
+    # auth: there is no per-user ACL (any logged-in user can delete), and the
+    # sidecar port 8080 is reachable in-cluster without SSO. Restrict it with a
+    # NetworkPolicy / AuthorizationPolicy in front for stronger isolation.
     enabled: true
     port: 8080
 
@@ -187,11 +194,13 @@ ports:
 # External streaming exposure (MetalLB LoadBalancer)
 # ============================================================
 # Exposes MediaMTX's native publish/ingest/read ports (RTSP/RTMP/SRT/RTP/WebRTC)
-# so external clients (e.g. ffmpeg on a laptop) can publish a stream and native
-# readers (RTSP/HLS) can pull it. Set enabled=false to keep the app internal-only
-# (reachable only via the EZUA HTTPS HLS URL).
+# on a MetalLB LoadBalancer. DISABLED BY DEFAULT: these ports bypass the gateway
+# SSO, and the anonymous "any" user can read streams on them (only publish needs
+# credentials). Enable only when external ffmpeg/native readers are required, and
+# restrict the LoadBalancer IP with a NetworkPolicy/VPN; never treat the LB as
+# SSO-gated. When disabled, the app is reachable via the EZUA HTTPS endpoints only.
 streamingService:
-  enabled: true
+  enabled: false
   type: LoadBalancer
   annotations: {}
   # Optionally request a specific LoadBalancer IP (must exist in a MetalLB pool).
@@ -208,9 +217,9 @@ streamingService:
     webrtcUdp: 8189
 
 # Container port (name) used by liveness/readiness/startup probes.
-# The API port (9997) serves the REST Control API; the probe path is the
-# guaranteed-200 "/v3/info" endpoint. The EZUA route targets the HLS server
-# (8888) where the web player is served per-stream.
+# Probes are TCP checks on the API port (9997): the Control API's /v3/info now
+# requires publish credentials, so an unauthenticated HTTP GET would return 401.
+# The EZUA route targets the HLS server (8888) where the web player is served.
 probePort: api
 
 # ============================================================
@@ -218,7 +227,6 @@ probePort: api
 # ============================================================
 livenessProbe:
   enabled: true
-  path: /v3/info
   initialDelaySeconds: 20
   periodSeconds: 10
   timeoutSeconds: 5
@@ -226,7 +234,6 @@ livenessProbe:
 
 readinessProbe:
   enabled: true
-  path: /v3/info
   initialDelaySeconds: 10
   periodSeconds: 10
   timeoutSeconds: 5
@@ -234,7 +241,6 @@ readinessProbe:
 
 startupProbe:
   enabled: false
-  path: /v3/info
   initialDelaySeconds: 10
   periodSeconds: 10
   timeoutSeconds: 5

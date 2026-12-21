@@ -210,24 +210,82 @@ login instead. Three pieces make that work.
 
 **3. The SSO bridge (`files/pcai_sso.py`)**
 
-- **Why it's needed:** after logging in, the Argilla web page attaches a "pass" (a token Argilla
+- **Why it is needed:** after logging in, the Argilla web page attaches a "pass" (a token Argilla
   created) to every request. Every request passes through PCAI's gateway, and its login guard
-  (oauth2-proxy) replaces that pass with the user's Keycloak pass. Argilla on its own doesn't
+  (oauth2-proxy) replaces that pass with the user's Keycloak pass. Argilla on its own does not
   recognise Keycloak's pass.
 - **What it does:** a small piece of Python runs **inside the Argilla pod**, in front of Argilla.
   For each request:
   - **It carries an Argilla pass:** passed through unchanged.
-  - **It carries a Keycloak pass:** the bridge checks it's genuinely signed by PCAI's Keycloak, so
-    it can't be faked. It then creates the user in Argilla on their first visit and swaps in an
-    Argilla pass for that same user.
+  - **It carries a Keycloak pass:** the bridge checks it is a genuine Keycloak **ID token or
+    access token** minted for this deployment (PCAI's oauth2-proxy injects the ID token), then
+    finds or creates the matching Argilla user and swaps in an Argilla pass for that same user.
   - **Anything else:** left alone, and Argilla rejects it as usual.
-- **How it's loaded:** through a setting the Argilla image already provides (`UVICORN_APP`), so
+- **How it is loaded:** through a setting the Argilla image already provides (`UVICORN_APP`), so
   Argilla's normal start-up steps still run.
 - Nothing outside Argilla's own namespace is changed.
 
-**Roles:** new users start as **annotators** in the `default` workspace. The Keycloak realm roles
-`argilla_role:owner` / `argilla_role:admin` / `argilla_role:annotator` set a user's Argilla role,
-and `argilla_workspace:<name>` adds them to a workspace.
+**What the bridge verifies before trusting a Keycloak token** (all checks are mandatory). In the
+PCAI deployment oauth2-proxy injects the Keycloak **ID token**: `typ` is `ID`, `aud` and `azp`
+are both the OIDC client id (`ua`), and it carries `sub`, `preferred_username`, `email` and
+similar claims; ID tokens normally carry no role claims. An access token (`typ` `Bearer`) is
+accepted as well.
+
+| Check | What is required | Configured by |
+|---|---|---|
+| Signature | RS256/RS384/RS512 signed by a key in the realm JWKS (unknown keys are refreshed at most once per 30 s) | realm JWKS |
+| Issuer | token `iss` equals the configured issuer, which must be `https://` (no credentials, no placeholder) | `ezua.sso.issuer` |
+| Expiry | token `exp` must be present and in the future | Keycloak |
+| Type | token `typ` must be `ID` or `Bearer`; service-account tokens (`clientId` claim or `service-account-*` user) are rejected | Keycloak |
+| Subject | token `sub` must be present; it is the only identity key | Keycloak |
+| Audience | token `aud` must contain the configured audience (for the PCAI ID token this is the OIDC client id) | `ezua.sso.audience` (default: the OIDC client id) |
+| Authorized party | token `azp` must equal the configured client id | `ezua.sso.clientId` (defaults to `ezua.oidc.client_id`) |
+
+**Fail closed:** the bridge refuses to start (the pod logs a clear configuration error and exits)
+if the issuer is invalid, or if **either** `ezua.sso.audience` **or** the client id is empty or
+still an unsubstituted `${...}` placeholder. The chart defaults both to the OIDC client id
+(`${OIDC_CLIENT_ID}`, substituted by PCAI), which matches the ID token's `aud` and `azp`; no
+Keycloak audience mapper is needed for that default. Only if you set a different `audience` do you
+need an Audience mapper on the Argilla client (step 3 of section 7).
+
+**Identity binding:** SSO users are matched by `(issuer, sub)` only. The Argilla username is
+derived deterministically as `pcai-sso-<16 hex>` (a digest of issuer + subject); the Keycloak
+`preferred_username`/`email` is used only as the display name (`first_name`). The bridge never
+looks up or adopts an existing local account by username or email, so a Keycloak user named
+`argilla` (or any other local user) can never take over the built-in owner account or an
+admin-created local account. Consequently, users provisioned by an earlier bridge version (which
+linked by `preferred_username`) are **not** linked to their old Argilla accounts after this
+upgrade; they get a new `pcai-sso-...` account. Re-assign datasets/annotations if needed.
+
+**Roles and workspaces:**
+
+- New SSO users get `ezua.sso.defaultRole` (default **annotator**) and every workspace listed in
+  `ezua.sso.allowedWorkspaces` (default `default`). Owner/admin is never granted implicitly, and
+  the old `USERNAME` env-var owner rule is gone.
+- Role sync from Keycloak is **off by default** (`ezua.sso.allowRoleSync: false`), which is the
+  right setting for the PCAI ID token: it normally has no `resource_access` roles. While off, a
+  user's Argilla role and extra workspace memberships are managed in Argilla; new users are only
+  added to `allowedWorkspaces` if missing.
+- With `ezua.sso.allowRoleSync: true`, Keycloak becomes authoritative on every login for
+  **client roles on the configured client** (realm roles are ignored), provided the injected token
+  actually carries `resource_access.<clientId>.roles`. For PCAI's ID token, add a **Client roles**
+  mapper with **Add to ID token** on the Argilla client (or have the gateway inject an access
+  token instead); otherwise the bridge logs a warning and skips role/workspace sync for that
+  login rather than demoting the user.
+  - `argilla_role:annotator` / `argilla_role:admin` / `argilla_role:owner` set the Argilla role;
+    removing the role demotes the user to `defaultRole`.
+  - `argilla_workspace:<name>` sets workspace membership. A workspace name is honoured only if it
+    is listed in `ezua.sso.allowedWorkspaces`; unknown workspace grants are logged and ignored,
+    and memberships not backed by a current grant are removed.
+  - `allowRoleSync` requires a client id and client roles; anyone who can assign those client
+    roles in Keycloak can grant admin/owner, so restrict that permission.
+- Translated-token cache: keyed by `sha256(Keycloak token)` (never the raw token), LRU-bounded
+  (`PCAI_SSO_CACHE_MAX`, default 1000 entries), TTL at most 300 s. A synced role/workspace change
+  clears the cache. With role sync off, a role change made directly in Argilla takes effect for
+  cached translations within 5 minutes.
+- If Keycloak discovery fails at start-up, only the native "Sign in with Keycloak" button is
+  disabled (the bridge does not start without a reachable issuer, so all requests are handled by
+  Argilla normally); the log explains why.
 
 ---
 
@@ -257,23 +315,54 @@ StatefulSet disks on purpose. To start completely fresh, delete the namespace af
 2. In PCAI, go to **Tools & Frameworks → Import Framework** and upload the `.tgz`. Use the `ezua:`
    section of `values.yaml` as the import values. PCAI fills in `${DOMAIN_NAME}` and the other
    placeholders only there.
-3. In Keycloak, add Argilla's login address. In the **UA** realm, open **Clients → `ua` → Valid
-   redirect URIs** and add:
+3. In Keycloak, prepare the Argilla client (realm **UA**, client `ua` or the per-app client you
+   use):
+   - **Valid redirect URIs:** add
 
-   ```
-   https://argilla.<your-domain>/oauth/keycloak/callback
-   ```
+     ```
+     https://argilla.<your-domain>/oauth/keycloak/callback
+     ```
 
-   The oauth2-proxy address `https://argilla.<your-domain>/oauth2/callback` is usually already
-   covered by a wildcard such as `https://*.<your-domain>/*`.
-4. Open the tile and click **Sign in with Keycloak**.
-5. Optional: give someone extra rights by creating a Keycloak realm role and assigning it:
-   - `argilla_role:owner` for full control
-   - `argilla_role:admin` to manage datasets
-   - otherwise users are annotators
-
-   For roles to apply through the Keycloak button, open **Client scopes → `roles` → Mappers →
-   `realm roles`** and turn on **Add to userinfo**.
+     The oauth2-proxy address `https://argilla.<your-domain>/oauth2/callback` is usually already
+     covered by a wildcard such as `https://*.<your-domain>/*`.
+   - **Audience — nothing to add for the default deployment:** oauth2-proxy on PCAI injects the
+     Keycloak **ID token**, whose `aud` and `azp` are the OIDC client id (`ua`). The chart
+     defaults `ezua.sso.audience` and `ezua.sso.clientId` to the OIDC client id
+     (`${OIDC_CLIENT_ID}` / `ezua.oidc.client_id`), so no audience mapper is required. Only if
+     you want a different `aud` value, add an **Audience** mapper (Clients → `<client>` → Client
+     scopes → `<client>-dedicated` → Add mapper → By configuration → Audience) with **Add to ID
+     token** / **Add to access token** on, and set `ezua.sso.audience` to that value. To confirm
+     what Keycloak emits, capture a token from the browser/oauth2-proxy and decode its `aud`,
+     `azp` and `typ` claims (`typ` should be `ID`; an access token with `typ=Bearer` is also
+     accepted). The bridge refuses to start if `audience` or the client id is empty or still a
+     `${...}` placeholder.
+4. Open the tile and click **Sign in with Keycloak**. On first login the bridge creates an Argilla
+   user named `pcai-sso-<16 hex>` (derived from the Keycloak issuer + subject; the Keycloak
+   username is shown as the display name). Existing local Argilla users, including the built-in
+   owner account, are never linked to SSO.
+5. Optional — roles and workspaces. By default SSO users are **annotators** in the `default`
+   workspace (see `ezua.sso.defaultRole` and `ezua.sso.allowedWorkspaces`). To manage roles from
+   Keycloak:
+   1. Create **client roles** on the Argilla Keycloak client (not realm roles):
+      - `argilla_role:owner` for full control
+      - `argilla_role:admin` to manage datasets
+      - `argilla_role:annotator` for annotators
+      - `argilla_workspace:<name>` for workspace membership (only names listed in
+        `ezua.sso.allowedWorkspaces` are honoured; missing workspaces are created on first login)
+   2. Assign those client roles to users/groups in Keycloak. The bridge reads
+      `resource_access.<clientId>.roles`, which an **access token** carries by default but the
+      injected **ID token** normally does not. For the ID-token flow, add a **Client roles**
+      mapper (Clients → `<client>` → Client scopes → `<client>-dedicated` → Add mapper → By
+      configuration → User Client Role) with **Add to ID token** on; alternatively switch the
+      gateway to inject the access token. If the token has no `resource_access.<clientId>.roles`
+      list, the bridge logs a warning and skips role/workspace sync (no demotion).
+   3. Set `ezua.sso.allowRoleSync: true` and redeploy. Keycloak then becomes authoritative for the
+      user's Argilla role and workspace membership on every login (removing a role demotes the
+      user to `defaultRole`; removing a workspace grant removes membership). Anyone who can
+      assign these client roles in Keycloak can grant admin/owner — restrict that permission.
+   4. Realm roles (`realm_access.roles`) are ignored by the bridge. The native **Sign in with
+      Keycloak** button (not the bridge) still uses the realm-role userinfo mapping described in
+      section 5.11 if you want Keycloak logins through that button to carry roles too.
 6. To get the built-in owner account (useful from notebooks):
 
    ```bash
@@ -310,13 +399,22 @@ StatefulSet disks on purpose. To start completely fresh, delete the namespace af
 - **Against the real Argilla 2.8.0 code:**
   - The database address keeps its hostname intact.
   - The Keycloak settings load correctly.
-  - The SSO bridge passed 9 cases:
-    - a real Keycloak token logs the user in and creates them
-    - a repeat visit works
-    - a Keycloak role makes them owner
-    - a forged token, a wrong-issuer token and garbage are all rejected
-    - a normal Argilla login still works
-    - a new user lands in the `default` workspace
+  - The SSO bridge logic (token validation, identity binding, role/workspace sync, cache) was
+    reviewed and exercised against the Argilla 2.8.0 account/JWT code; the expected cases are:
+    - a valid Keycloak ID token as injected by oauth2-proxy (matching `iss`, `aud`, `azp`,
+      `typ=ID`, `exp`, `sub`) logs the user in and creates a `pcai-sso-<16 hex>` user; the same
+      token with `typ=Bearer` (access token) is also accepted
+    - a repeat visit reuses the same user and cache entry
+    - a token with the wrong `aud`, wrong `azp`, `typ` missing/other (e.g. `Refresh`), missing
+      `exp`/`sub`, or a service-account token (`clientId` claim) is rejected
+    - a forged token, a wrong-issuer token and garbage are rejected
+    - a Keycloak user named like a local account (e.g. `argilla`) is **not** linked to it
+    - a normal local Argilla login still works
+    - a new user lands in `allowedWorkspaces` as `defaultRole` (annotator)
+    - with `allowRoleSync: true`, a client role grants the role, removing it demotes the user,
+      and workspace grants outside `allowedWorkspaces` are ignored
+    - with `audience` or client id unset/placeholder, the bridge refuses to start (fail closed)
+    - with MinIO/Keycloak unreachable, the server still starts (native button disabled)
   - With Keycloak unreachable, the server still starts.
 - **On a PCAI cluster:** the database connection, server start-up, CA trust, and the Keycloak login
   and token exchange were checked on a live PCAI cluster.
@@ -333,9 +431,22 @@ StatefulSet disks on purpose. To start completely fresh, delete the namespace af
    - **Database address (5.4):** if upstream changes how it adds the driver name, the
      `postgresql+asyncpg://` form still works.
    - **Keycloak login:** still named `keycloak`, with callback `/oauth/keycloak/callback`.
-   - **Code the bridge imports:** `argilla_server.app`, `contexts.accounts`,
-     `database.AsyncSessionLocal`, `security.authentication.jwt.JWT`,
-     `security.settings.settings.oauth_cfg`, `models.Workspace`.
+   - **Code the bridge imports:** `argilla_server.app`, `contexts.accounts` (`get_user_by_username`,
+     `create_user_with_random_password`, `update_user`, `generate_user_token`,
+     `create_workspace`, `create_workspace_user`, `delete_workspace_user`),
+     `database.AsyncSessionLocal`, `enums.UserRole`, `errors.UnauthorizedError`,
+     `errors.future.NotUniqueError`, `models.Workspace`, `models.WorkspaceUser`,
+     `security.authentication.jwt.JWT`, `security.settings.settings.oauth_cfg`.
+   - **Keycloak claims the bridge checks:** `iss`, `sub`, `aud`, `azp`, `exp`, `typ`
+     (`ID` or `Bearer`), `preferred_username`/`name`/`given_name`/`email` (display name only),
+     and `resource_access.<clientId>.roles` for role/workspace sync (present in access tokens;
+     add a Client roles mapper with Add to ID token if syncing from the injected ID token). Token
+     claim names are standard Keycloak; verify them against a captured token after a Keycloak or
+     gateway upgrade.
+   - **Gateway-injected token:** the platform's oauth2-proxy injects the Keycloak **ID token**
+     (claim `typ=ID`, `aud=azp=<oidc client id>`, no realm/client roles by default). The bridge
+     also accepts an access token (`typ=Bearer`), so a gateway change to inject the access token
+     keeps working.
    - **Health endpoint:** `/api/v1/version` still exists.
    - **Elasticsearch version:** still supported (match upstream's docker-compose).
 3. Re-run the tests in section 8, install on a test PCAI cluster, and run the check in step 8 of

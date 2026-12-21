@@ -2,10 +2,17 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-{{ if and (eq .Values.env.password "SuperSecret") (empty .Values.existingSecret) }}
-SECURITY WARNING: 'env.password' is set to the default 'SuperSecret' and no 'existingSecret' is set.
-This is insecure. Set a strong password or use an existingSecret.
+{{- if not .Values.existingSecret }}
+pgAdmin admin login email: {{ .Values.env.email | default (printf "admin@%s.invalid" .Release.Name) }}
+{{- if .Values.env.password }}
+pgAdmin admin password: taken from env.password (value in values is NOT recommended; prefer existingSecret).
+{{- else }}
+pgAdmin admin password: generated on first install and stored in Secret {{ include "pgadmin.fullname" . }} (key 'password'). Retrieve it with:
+  kubectl get secret -n {{ default .Release.Namespace .Values.namespace }} {{ include "pgadmin.fullname" . }} -o jsonpath='{.data.password}' | base64 -d; echo
 {{- end }}
+{{- end }}
+NOTE: the admin login is created once in pgAdmin's PVC; changing env.email/env.password later does not update it.
+      Use an existingSecret (existingSecret + secretKeys.pgadminPasswordKey) for GitOps-managed passwords.
 
 1. Get the application URL by running these commands:
 {{- if .Values.ingress.enabled }}

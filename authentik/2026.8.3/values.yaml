@@ -10,6 +10,36 @@ ezua:
   virtualService:
     endpoint: "authentik.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
+  # Gateway SSO (oauth2-proxy) for the admin surfaces ONLY. authentik is an IdP:
+  # OIDC (/application/o/*), SAML (/application/saml/*), SCIM, outpost and the
+  # user login flows (/if/flow/*) MUST stay reachable for apps and API clients.
+  # A host-wide gate would break every OIDC/SAML client, so this policy matches
+  # only the admin UI and the one-time initial-setup flow (path-scoped rule).
+  # Selector MUST be {istio: ingressgateway}: the live gateway pods are
+  # labelled app=istio-ingressgateway,istio=ingressgateway.
+  # If your gateway's oauth2-proxy itself uses THIS authentik instance as its
+  # OIDC provider, disable the gate for the initial bootstrap
+  # (ezua.authorizationPolicy.enabled=false), create the admin, then re-enable.
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+    paths:
+      - "/if/admin"
+      - "/if/admin/*"
+      - "/if/flow/initial-setup"
+      - "/if/flow/initial-setup/*"
+
+# Parent-chart credential management (NOT passed to authentik as env vars).
+databaseSecret:
+  # When postgresql.enabled, the chart creates <release>-authentik-db with
+  # generated postgres passwords (keys postgresql-admin-password and
+  # postgresql-user-password) and wires both authentik and the bundled
+  # PostgreSQL subchart to it. Set create=false if you pre-created that Secret
+  # yourself with the same two keys.
+  create: true
 
 ## Globally shared configuration for authentik components.
 global:
@@ -159,9 +189,17 @@ authentik:
   enabled: true
   # -- Log level for server and worker
   log_level: info
-  # -- Secret key used for cookie singing and unique user IDs,
+  # -- Secret key used for cookie signing and unique user IDs.
+  # Do NOT leave a known default (the previously committed default was a weak
+  # literal) or commit a real key. Leave empty (recommended): a random key is
+  # generated on first
+  # install and reused from the release Secret on upgrade. If set explicitly,
+  # it is written to the release Secret (not rendered as plaintext env). To
+  # manage it yourself use authentik.existingSecret.secretName (which must
+  # contain AUTHENTIK_SECRET_KEY). Changing it after first install invalidates
+  # existing sessions and anything encrypted with it.
   # don't change this after the first install
-  secret_key: "password"
+  secret_key: ""
   ## use existing secret for authentik configuration instead of creating one
   ## WARNING: when set, authentik.* secret values are ignored
   existingSecret:
@@ -219,7 +257,11 @@ authentik:
     # @default -- `authentik`
     user: "authentik"
     # -- postgresql password
-    password: "password"
+    # Leave empty when using the bundled PostgreSQL (default): the password is
+    # generated in <release>-authentik-db and injected into server/worker.
+    # When postgresql.enabled=false (external DB), set this or use
+    # authentik.existingSecret.secretName (the chart fails closed otherwise).
+    password: ""
     # -- postgresql port
     port: 5432
 
@@ -1104,7 +1146,15 @@ postgresql:
   auth:
     username: authentik
     database: authentik
-    password: "password"
+    # Passwords are generated in <release>-authentik-db (parent chart) and the
+    # subchart reads them via existingSecret; password/postgresPassword are
+    # ignored while existingSecret is set. Keys are mapped below because the
+    # Bitnami defaults are postgres-password/password.
+    password: ""
+    existingSecret: '{{ .Release.Name }}-authentik-db'
+    secretKeys:
+      adminPasswordKey: postgresql-admin-password
+      userPasswordKey: postgresql-user-password
   primary:
     args:
       - -c

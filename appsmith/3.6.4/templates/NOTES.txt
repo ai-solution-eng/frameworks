@@ -28,3 +28,18 @@ Please update your DNS records with your domain by the address. You can use foll
 
 To expose your Appsmith service to be accessible from the Internet, please refer to our docs here https://docs.appsmith.com/getting-started/setup/installation-guides/kubernetes/publish-appsmith-online.
 {{- end }}
+
+## PCAI security notes
+
+- MongoDB, PostgreSQL and Redis credentials are generated and stored in the
+  charts' Secrets (reused on upgrade) unless you provide `existingSecret`.
+  Appsmith reads them from those Secrets at runtime; no DB password is present
+  in the ConfigMap or values.
+- Self-service signup is disabled by default (`APPSMITH_SIGNUP_DISABLED=true`).
+  Set `applicationConfig.APPSMITH_ADMIN_EMAILS` to bootstrap the instance
+  administrator, and invite other users from Admin Settings.
+- Set `applicationConfig.APPSMITH_ENCRYPTION_PASSWORD` and
+  `applicationConfig.APPSMITH_ENCRYPTION_SALT` (e.g. `openssl rand -hex 32`)
+  before first install and keep them stable.
+- This chart deliberately adds no oauth2-proxy AuthorizationPolicy (Appsmith
+  serves UI + API clients). See README.md "PCAI security hardening".

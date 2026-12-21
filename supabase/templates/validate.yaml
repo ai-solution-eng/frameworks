@@ -1,0 +1,158 @@
+{{- /*
+Credential validation - fail closed with actionable messages instead of letting
+workloads start against missing/known-compromised defaults.
+
+Rules:
+  1. secretRef and literal values for the same block are mutually exclusive.
+  2. A block that is in use must be supplied either through secretRef or with
+     every required literal field (optional fields: dashboard.openAiApiKey and
+     db.database keep their defaults).
+  3. Known-compromised values from earlier chart revisions are rejected
+     (compared by SHA-256; the plaintext values are deliberately not stored).
+  4. Literal JWT values must be an HS256 anon/service_role pair with a >=32 char
+     signing secret; literal secrets must meet the minimum lengths below.
+  5. secretRef names must be valid Kubernetes Secret names.
+
+scripts/generate-secrets.sh emits values that satisfy all of these.
+*/ -}}
+{{- $compromisedHashes := list
+  "9a4b7cee05c225e258827fb8b6ae5b2294b41ab9ba0908bd69b665d93f28d99c"
+  "d2f5e92d7ab3053b9e120c68313f327dae864e1653190d09aaa6ccd7eaec3dfe"
+  "23ab3d2f50b9f08de7de6bfbdaa42fb96b85410faabc2077650ef376678263dd"
+  "b0f3a96ded759f6c5f13d27881ffcbfd7821fd6bb5858b0ab819e7a187e46452"
+  "7f59edafa4d502ca0156b8fddf28394634d77b1843838b5783a7c9c95fcbd32f"
+  "381d56a4b61b8b5df0d042a5926deb854678f86d2375358e2693a03fb01f239d"
+  "ffa7fcd37aa59002b97358dbb3b1d5ed25002fd42947de531de21c371caf57ca"
+  "2c7d594df81bfc1acc77e81c812435c1079cff9e489b7bf9bd6ad0cbd7db7290"
+  "7d0b87e8bdefadd3f5893c567e68ef93c8c0fab3eff01721ae0fcdecb529b11f"
+  "f4035833cb911a3e8634903e498ff84b05d4b66f73c6155af3f58b22ad3503f4"
+  "390d4757bf1b75e305984c99cdedfb1e7c201a2d143a53cfbc35075fa5f9a56f"
+  "dff83eb452f483d7ca104f1aa529ade84a137413ba1401f38c5b1c961dbd01bc"
+  "1453cea2dc3799e9026e42b3e465e455256d5a149582e4c5b92d4c8d604731a2"
+  "80d1c192cf2210c5282179cc9989f4be2e9b24605daabe1bc7da10fd9ed842ed"
+-}}
+
+{{- /* Reject known-compromised values anywhere in secret.* */ -}}
+{{- $all := dict
+  "secret.jwt.anonKey" .Values.secret.jwt.anonKey
+  "secret.jwt.serviceKey" .Values.secret.jwt.serviceKey
+  "secret.jwt.secret" .Values.secret.jwt.secret
+  "secret.db.password" .Values.secret.db.password
+  "secret.analytics.publicAccessToken" .Values.secret.analytics.publicAccessToken
+  "secret.analytics.privateAccessToken" .Values.secret.analytics.privateAccessToken
+  "secret.smtp.username" .Values.secret.smtp.username
+  "secret.smtp.password" .Values.secret.smtp.password
+  "secret.dashboard.username" .Values.secret.dashboard.username
+  "secret.dashboard.password" .Values.secret.dashboard.password
+  "secret.dashboard.openAiApiKey" .Values.secret.dashboard.openAiApiKey
+  "secret.s3.keyId" .Values.secret.s3.keyId
+  "secret.s3.accessKey" .Values.secret.s3.accessKey
+  "secret.realtime.secretKeyBase" .Values.secret.realtime.secretKeyBase
+  "secret.meta.cryptoKey" .Values.secret.meta.cryptoKey
+  "secret.minio.user" .Values.secret.minio.user
+  "secret.minio.password" .Values.secret.minio.password
+-}}
+{{- range $path, $value := $all }}
+{{- if and $value (has (sha256sum (toString $value)) $compromisedHashes) }}
+{{- fail (printf "supabase: %s is a credential that shipped in an earlier chart revision and is considered compromised. Generate a fresh credential with scripts/generate-secrets.sh and rotate any existing deployment (see PORTING.md, Credential rotation)." $path) }}
+{{- end }}
+{{- end }}
+
+{{- /* Required/conflict validation per secret block. */ -}}
+{{- $blocks := list
+  (dict "name" "secret.jwt" "ref" .Values.secret.jwt.secretRef "required" true
+        "literals" (dict "anonKey" .Values.secret.jwt.anonKey "serviceKey" .Values.secret.jwt.serviceKey "secret" .Values.secret.jwt.secret)
+        "minlens" (dict "secret" 32))
+  (dict "name" "secret.db" "ref" .Values.secret.db.secretRef "required" true
+        "literals" (dict "password" .Values.secret.db.password)
+        "minlens" (dict "password" 12))
+  (dict "name" "secret.analytics" "ref" .Values.secret.analytics.secretRef
+        "required" (or .Values.deployment.analytics.enabled .Values.deployment.vector.enabled .Values.deployment.studio.enabled)
+        "literals" (dict "publicAccessToken" .Values.secret.analytics.publicAccessToken "privateAccessToken" .Values.secret.analytics.privateAccessToken)
+        "minlens" (dict "publicAccessToken" 16 "privateAccessToken" 16))
+  (dict "name" "secret.smtp" "ref" .Values.secret.smtp.secretRef
+        "required" .Values.deployment.auth.enabled
+        "literals" (dict "username" .Values.secret.smtp.username "password" .Values.secret.smtp.password)
+        "minlens" (dict))
+  (dict "name" "secret.dashboard" "ref" .Values.secret.dashboard.secretRef
+        "required" (or .Values.deployment.kong.enabled .Values.deployment.studio.enabled)
+        "literals" (dict "username" .Values.secret.dashboard.username "password" .Values.secret.dashboard.password)
+        "minlens" (dict "password" 12))
+  (dict "name" "secret.s3" "ref" .Values.secret.s3.secretRef
+        "required" (or .Values.deployment.storage.enabled .Values.deployment.minio.enabled)
+        "literals" (dict "keyId" .Values.secret.s3.keyId "accessKey" .Values.secret.s3.accessKey)
+        "minlens" (dict "keyId" 3 "accessKey" 8))
+  (dict "name" "secret.realtime" "ref" .Values.secret.realtime.secretRef
+        "required" .Values.deployment.realtime.enabled
+        "literals" (dict "secretKeyBase" .Values.secret.realtime.secretKeyBase)
+        "minlens" (dict "secretKeyBase" 32))
+  (dict "name" "secret.meta" "ref" .Values.secret.meta.secretRef
+        "required" (or .Values.deployment.meta.enabled .Values.deployment.studio.enabled)
+        "literals" (dict "cryptoKey" .Values.secret.meta.cryptoKey)
+        "minlens" (dict "cryptoKey" 32))
+  (dict "name" "secret.minio" "ref" .Values.secret.minio.secretRef
+        "required" .Values.deployment.minio.enabled
+        "literals" (dict "user" .Values.secret.minio.user "password" .Values.secret.minio.password)
+        "minlens" (dict "user" 3 "password" 8))
+-}}
+{{- range $block := $blocks }}
+  {{- $name := $block.name }}
+  {{- $ref := $block.ref | default "" }}
+  {{- $litAny := false }}
+  {{- $litAll := true }}
+  {{- range $k, $v := $block.literals }}
+    {{- if $v }}{{ $litAny = true }}{{ else }}{{ $litAll = false }}{{ end }}
+  {{- end }}
+  {{- if $ref }}
+    {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $ref) }}
+      {{- fail (printf "supabase: %s.secretRef=%q is not a valid Kubernetes Secret name (lowercase alphanumeric and '-', must start/end alphanumeric)." $name $ref) }}
+    {{- end }}
+    {{- if $litAny }}
+      {{- fail (printf "supabase: %s sets BOTH secretRef=%q and literal value(s) for %s. Pick one: keep secretRef and empty the literal fields (default), or set %s.secretRef to an empty string and provide literal values (scripts/generate-secrets.sh --mode values)." $name $ref (join ", " (sortAlpha (keys $block.literals))) $name) }}
+    {{- end }}
+  {{- else if or $block.required $litAny }}
+    {{- if not $litAll }}
+      {{- $missing := list }}
+      {{- range $k, $v := $block.literals }}{{ if not $v }}{{ $missing = append $missing $k }}{{ end }}{{ end }}
+      {{- fail (printf "supabase: %s.secretRef is empty and %s is missing (required for an enabled component). Create an existing Secret and set %s.secretRef, or fill every literal field. Run bash scripts/generate-secrets.sh --apply (secretRef mode) or --mode values (literal mode)." $name (join ", " (sortAlpha $missing)) $name) }}
+    {{- end }}
+    {{- range $k, $v := $block.literals }}
+      {{- if and $v (hasKey $block.minlens $k) }}
+        {{- $min := index $block.minlens $k }}
+        {{- if lt (len (toString $v)) $min }}
+          {{- fail (printf "supabase: %s.%s is too short (%d chars, minimum %d). Use a generated value: bash scripts/generate-secrets.sh --mode values" $name $k (len (toString $v)) $min) }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- /* Optional dashboard.openAiApiKey cannot be combined with a secretRef. */ -}}
+{{- if and .Values.secret.dashboard.secretRef .Values.secret.dashboard.openAiApiKey }}
+{{- fail "supabase: secret.dashboard sets BOTH secretRef and openAiApiKey. Keep openAiApiKey inside the referenced Secret, or clear secret.dashboard.secretRef to use literal dashboard values." }}
+{{- end }}
+
+{{- /* Literal JWT sanity: HS256, anon/service_role, not expired. Signatures are verified by scripts/generate-secrets.sh. */ -}}
+{{- $jwt := .Values.secret.jwt }}
+{{- if and (not $jwt.secretRef) $jwt.secret }}
+  {{- range $field, $role := dict "anonKey" "anon" "serviceKey" "service_role" }}
+    {{- $tok := index $jwt $field }}
+    {{- if not (regexMatch "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" $tok) }}
+      {{- fail (printf "supabase: secret.jwt.%s is not a three-part JWT. Generate a signed pair with bash scripts/generate-secrets.sh --mode values" $field) }}
+    {{- end }}
+    {{- $parts := splitList "." $tok }}
+    {{- $hRaw := index $parts 0 | replace "-" "+" | replace "_" "/" }}
+    {{- $pRaw := index $parts 1 | replace "-" "+" | replace "_" "/" }}
+    {{- $hm := mod (len $hRaw) 4 }}{{ if eq $hm 2 }}{{ $hRaw = printf "%s==" $hRaw }}{{ else if eq $hm 3 }}{{ $hRaw = printf "%s=" $hRaw }}{{ end }}
+    {{- $pm := mod (len $pRaw) 4 }}{{ if eq $pm 2 }}{{ $pRaw = printf "%s==" $pRaw }}{{ else if eq $pm 3 }}{{ $pRaw = printf "%s=" $pRaw }}{{ end }}
+    {{- $header := $hRaw | b64dec | fromJson }}
+    {{- $payload := $pRaw | b64dec | fromJson }}
+    {{- if not (kindIs "map" $header) }}{{ fail (printf "supabase: secret.jwt.%s has an undecodable JWT header." $field) }}{{ end }}
+    {{- if not (kindIs "map" $payload) }}{{ fail (printf "supabase: secret.jwt.%s has an undecodable JWT payload." $field) }}{{ end }}
+    {{- if ne (index $header "alg") "HS256" }}{{ fail (printf "supabase: secret.jwt.%s must be an HS256 JWT (got alg %v). Generate one with bash scripts/generate-secrets.sh --mode values" $field (index $header "alg")) }}{{ end }}
+    {{- if ne (index $payload "role") $role }}{{ fail (printf "supabase: secret.jwt.%s must carry role %q (got %v)." $field $role (index $payload "role")) }}{{ end }}
+    {{- $exp := index $payload "exp" }}
+    {{- if not $exp }}{{ fail (printf "supabase: secret.jwt.%s has no exp claim." $field) }}{{ end }}
+    {{- if lt (int64 $exp) now.Unix }}{{ fail (printf "supabase: secret.jwt.%s expired at %v (now %v). Generate fresh tokens with bash scripts/generate-secrets.sh --mode values" $field $exp now.Unix) }}{{ end }}
+  {{- end }}
+{{- end }}

@@ -6,6 +6,29 @@ Headlamp is an easy-to-use and extensible Kubernetes web UI.
 
 The helm charts in this directory adapt the upstream Headlamp chart for use with HPE Private Cloud for AI.
 
+## Security (PCAI SSO and RBAC)
+
+- **Gateway SSO:** the chart's `AuthorizationPolicy` is a CUSTOM `oauth2-proxy` policy in
+  `istio-system`, selected via `ezua.authorizationPolicy.matchLabels` which defaults to
+  `istio: ingressgateway` (the live gateway pods are labelled
+  `app=istio-ingressgateway,istio=ingressgateway`). The previous `app: <release>` selector
+  matched no pod in `istio-system`, so the Headlamp host was not gated at all; the stale
+  `/api/v1/*` `notPaths` carve-out was also removed, so the whole host is delegated to
+  oauth2-proxy.
+- **Kubernetes RBAC:** SSO only proves which PCAI user is connecting. Headlamp still needs a
+  Kubernetes bearer token to log in, and the upstream subchart defaults are
+  `clusterRoleBinding.create: true` + `clusterRoleBinding.clusterRoleName: cluster-admin` +
+  `automountServiceAccountToken: true` — i.e. the in-pod service-account token is
+  cluster-admin. These upstream defaults are left unchanged so the chart renders as before,
+  but for production reduce the blast radius:
+  - create a dedicated ServiceAccount and a scoped ClusterRole/RoleBinding and log in with a
+    short-lived token from that account (`kubectl create token <sa> -n <ns>`); and/or
+  - configure Headlamp OIDC so users sign in with their own identity instead of a shared
+    service-account token (`headlamp.config.oidc.clientID`, `clientSecret`, `issuerURL`,
+    `scopes`; see the upstream subchart values); and/or
+  - set `headlamp.clusterRoleBinding.create=false` (bind your own scoped role) and
+    `headlamp.automountServiceAccountToken=false` if you do not need the in-pod token.
+
 ## Configuration
 ### Access
 

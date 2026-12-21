@@ -47,7 +47,7 @@ env:
   - name: ORACLE_PWD
     valueFrom:
       secretKeyRef:
-        name: {{ template "fullname" . }}
+        name: {{ default (include "fullname" .) .Values.existingSecret }}
         key: oracle_pwd
   - name: ORACLE_CHARACTERSET
     value: {{ default "ORCLPDB1" .Values.oracle_characterset | quote }}
@@ -71,8 +71,7 @@ labels:
   app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- define "non-oracle-db-labels" }}
-{{ include "hpe-ezua.labels" . }}
+{{- define "non-oracle-db-labels" -}}
 labels:
   helm.sh/chart: {{ include "oracle.chart" . }}
   {{- include "oracle-db.selectorLabels" . | nindent 2 }}

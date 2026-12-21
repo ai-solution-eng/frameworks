@@ -1,0 +1,17 @@
+Weaviate {{ .Chart.AppVersion }} has been deployed.
+
+{{- if .Values.apiKeyAuth.enabled }}
+API-key authentication is enabled and anonymous access is disabled.
+{{- if .Values.apiKeyAuth.existingSecret }}
+The API key is read from the existing Secret "{{ .Values.apiKeyAuth.existingSecret }}"
+(key AUTHENTICATION_APIKEY_ALLOWED_KEYS).
+{{- else }}
+Retrieve the generated API key:
+  kubectl --namespace {{ .Release.Namespace }} get secret weaviate-api-keys -o jsonpath='{.data.AUTHENTICATION_APIKEY_ALLOWED_KEYS}' | base64 -d; echo
+{{- end }}
+Send it as "Authorization: Bearer <key>" on every REST and gRPC request.
+{{- else if .Values.authentication.anonymous_access.enabled }}
+WARNING: anonymous access is ENABLED and apiKeyAuth is disabled - the Weaviate API is unauthenticated.
+{{- else }}
+apiKeyAuth is disabled; make sure authentication is configured through env/envSecrets or OIDC.
+{{- end }}

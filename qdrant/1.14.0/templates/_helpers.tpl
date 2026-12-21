@@ -63,21 +63,39 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Create secret
+Authentication key predicates. Two ways to configure a key:
+
+  * chart-managed (boolean true or explicit string): the key lives in the
+    chart's own "<fullname>-apikey" Secret and is mounted as local.yaml.
+  * external Secret reference (valueFrom.secretKeyRef): the key is injected
+    straight into the container as QDRANT__SERVICE__API_KEY /
+    QDRANT__SERVICE__READ_ONLY_API_KEY, so no render-time lookup is needed and
+    the key works under helm-template GitOps.
+*/}}
+{{- define "qdrant.managedApiKey" -}}
+{{- if and (not (kindIs "map" .Values.apiKey)) .Values.apiKey -}}true{{- end -}}
+{{- end -}}
+{{- define "qdrant.managedReadOnlyApiKey" -}}
+{{- if and (not (kindIs "map" .Values.readOnlyApiKey)) .Values.readOnlyApiKey -}}true{{- end -}}
+{{- end -}}
+{{- define "qdrant.secretEnabled" -}}
+{{- if or (include "qdrant.managedApiKey" .) (include "qdrant.managedReadOnlyApiKey" .) -}}true{{- end -}}
+{{- end -}}
+{{- define "qdrant.apiKeyFromSecret" -}}
+{{- if and (kindIs "map" .Values.apiKey) .Values.apiKey.valueFrom -}}true{{- end -}}
+{{- end -}}
+{{- define "qdrant.readOnlyApiKeyFromSecret" -}}
+{{- if and (kindIs "map" .Values.readOnlyApiKey) .Values.readOnlyApiKey.valueFrom -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Create secret (chart-managed keys only; valueFrom keys are injected as env vars)
 */}}
 {{- define "qdrant.secret" -}}
 {{- $readOnlyApiKey := false }}
 {{- $apiKey := false }}
-{{- if kindIs "map" .Values.apiKey -}}
-{{- if .Values.apiKey.valueFrom -}}
-{{- /* Retrieve the value from the secret as specified in valueFrom */ -}}
-{{- $secretName := .Values.apiKey.valueFrom.secretKeyRef.name -}}
-{{- $secretKey := .Values.apiKey.valueFrom.secretKeyRef.key -}}
-{{- $secretObj := (lookup "v1" "Secret" .Release.Namespace $secretName) | default dict -}}
-{{- $secretData := (get $secretObj "data") | default dict -}}
-{{- $apiKey = (get $secretData $secretKey | b64dec) -}}
-{{- end -}}
-{{- else if .Values.apiKey | toJson | eq "true" -}}
+{{- if not (kindIs "map" .Values.apiKey) -}}
+{{- if eq (.Values.apiKey | toJson) "true" -}}
 {{- /* Retrieve existing randomly generated api key or create a new one */ -}}
 {{- $secretObj := (lookup "v1" "Secret" .Release.Namespace (printf "%s-apikey" (include "qdrant.fullname" . ))) | default dict -}}
 {{- $secretData := (get $secretObj "data") | default dict -}}
@@ -85,22 +103,16 @@ Create secret
 {{- else if .Values.apiKey -}}
 {{- $apiKey = .Values.apiKey -}}
 {{- end -}}
-{{- if kindIs "map" .Values.apiKey -}}
-{{- if .Values.readOnlyApiKey.valueFrom -}}
-{{- /* Retrieve the value from the secret as specified in valueFrom */ -}}
-{{- $secretName := .Values.readOnlyApiKey.valueFrom.secretKeyRef.name -}}
-{{- $secretKey := .Values.readOnlyApiKey.valueFrom.secretKeyRef.key -}}
-{{- $secretObj := (lookup "v1" "Secret" .Release.Namespace $secretName) | default dict -}}
-{{- $secretData := (get $secretObj "data") | default dict -}}
-{{- $readOnlyApiKey = (get $secretData $secretKey | b64dec) -}}
 {{- end -}}
-{{- else if eq (.Values.readOnlyApiKey | toJson) "true" -}}
-{{- /* retrieve existing randomly generated api key or create new one */ -}}
+{{- if not (kindIs "map" .Values.readOnlyApiKey) -}}
+{{- if eq (.Values.readOnlyApiKey | toJson) "true" -}}
+{{- /* retrieve existing randomly generated read-only api key or create new one */ -}}
 {{- $secretObj := (lookup "v1" "Secret" .Release.Namespace (printf "%s-apikey" (include "qdrant.fullname" . ))) | default dict -}}
 {{- $secretData := (get $secretObj "data") | default dict -}}
 {{- $readOnlyApiKey = (get $secretData "read-only-api-key" | b64dec) | default (randAlphaNum 32) -}}
 {{- else if .Values.readOnlyApiKey -}}
 {{- $readOnlyApiKey = .Values.readOnlyApiKey -}}
+{{- end -}}
 {{- end -}}
 {{- if and $apiKey $readOnlyApiKey -}}
 api-key: {{ $apiKey | b64enc }}

@@ -12,8 +12,14 @@ oracle_sid: FREE
 ##This parameter modifies the name of the PDB. The default value is set to ORCLPDB1.
 oracle_pdb: FREEPDB1
 
-## The Oracle Database SYS, SYSTEM and PDBADMIN password. Defaults to a randomly generated password
-oracle_pwd: prueba123
+## The Oracle Database SYS, SYSTEM and PDBADMIN password.
+## Leave empty to let the chart generate a random password on first install (it is
+## preserved across upgrades via lookup and stored in the chart Secret). Read it with:
+##   kubectl -n <ns> get secret <fullname> -o jsonpath='{.data.oracle_pwd}' | base64 -d; echo
+## Set existingSecret to the name of a Secret you manage instead (key: oracle_pwd); the
+## chart then does not create or overwrite a Secret.
+oracle_pwd: ""
+existingSecret: ""
 
 ## The character set to use when creating the database. Defaults to AL32UTF8
 oracle_characterset: AL32UTF8
@@ -46,6 +52,9 @@ replicas: 1
 loadBalService: false
 
 ## name of image
+## NOTE: ":latest" is a mutable tag. Pin a specific supported Oracle Database Free
+## tag (e.g. registry.oracle.com/database/free:<version>) in your environment values
+## before production so upgrades/rollbacks are reproducible.
 image: registry.oracle.com/database/free:latest
 
 ## image pull policy, IfNotPresent or Always
@@ -86,8 +95,11 @@ ezua:
   authorizationPolicy:
     namespace: "istio-system"
     providerName: "oauth2-proxy"
+    # Selector for the shared Istio ingress gateway in istio-system. Live gateway
+    # pods are labelled app=istio-ingressgateway,istio=ingressgateway; the old
+    # app: oracle-db selector selected nothing and left this host ungated.
     matchLabels:
-      app: "oracle-db"
+      istio: "ingressgateway"
   selfSignedCert: false
 
 

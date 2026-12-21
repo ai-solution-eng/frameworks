@@ -1,6 +1,23 @@
-1. Get the application URL by running these commands:
+
+Get the application URL by running these commands:
 {{- if .Values.ezua }}
   PCAI (EzUA gateway): https://{{ .Values.ezua.virtualService.endpoint }}
+{{- end }}
+{{- if .Values.ezua.authorizationPolicy.enabled }}
+  SSO: the endpoint is gated by oauth2-proxy (AuthorizationPolicy enabled).
+{{- else }}
+  WARNING: ezua.authorizationPolicy.enabled is false - the endpoint is served ANONYMOUSLY.
+{{- end }}
+{{- if eq .Values.s3.provider "minio" }}
+  Bundled MinIO root credentials supplied (s3.minio.accessKey/secretKey). The
+  chart refuses to render when they are empty: the MinIO image would otherwise
+  fall back to known default root credentials.
+{{- end }}
+{{- if not .Values.db.env.POSTGRES_PASSWORD }}
+  WARNING: database passwords are empty - Postgres init / consumers fail closed
+  at runtime. Generate a complete values snippet with:
+  bash scripts/generate-values.sh > osm-seed-values.yaml
+  and pass it with -f (see porting.md Credentials).
 {{- end }}
 {{- if contains "minikube" .Values.cloudProvider }}
   export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ .Release.Name }}-service-web)

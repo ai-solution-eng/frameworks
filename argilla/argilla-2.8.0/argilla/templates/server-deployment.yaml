@@ -86,6 +86,16 @@ spec:
               value: /opt/pcai-sso
             - name: PCAI_SSO_ISSUER
               value: {{ .Values.ezua.sso.issuer | quote }}
+            - name: PCAI_SSO_AUDIENCE
+              value: {{ .Values.ezua.sso.audience | quote }}
+            - name: PCAI_SSO_CLIENT_ID
+              value: {{ .Values.ezua.sso.clientId | default .Values.ezua.oidc.client_id | quote }}
+            - name: PCAI_SSO_ALLOW_HTTP
+              value: {{ .Values.ezua.sso.allowHttpIssuer | toString | quote }}
+            - name: PCAI_SSO_ALLOW_ROLE_SYNC
+              value: {{ .Values.ezua.sso.allowRoleSync | toString | quote }}
+            - name: PCAI_SSO_DEFAULT_ROLE
+              value: {{ .Values.ezua.sso.defaultRole | quote }}
             - name: PCAI_SSO_USERNAME_CLAIM
               value: {{ .Values.ezua.sso.bridge.usernameClaim | quote }}
             - name: PCAI_SSO_WORKSPACES

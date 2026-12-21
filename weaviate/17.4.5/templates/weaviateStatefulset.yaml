@@ -29,6 +29,12 @@ spec:
       annotations:
         # To restart Pods if the ConfigMap is updated.
         checksum/config: {{ include (print $.Template.BasePath "/weaviateConfigMap.yaml") . | sha256sum }}
+        {{- if .Values.apiKeyAuth.enabled }}
+        # Stable checksum of the API-key wiring (Secret name + user list); the
+        # generated key itself is reused across upgrades, so it is not hashed
+        # here to avoid a spurious first-upgrade restart.
+        checksum/api-key-config: {{ printf "%s:%s" (include "weaviate.apiKeySecretName" .) (.Values.apiKeyAuth.users | default "") | sha256sum }}
+        {{- end }}
         {{- with .Values.annotations }}
           {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -99,6 +105,20 @@ spec:
                 name: {{ $secret }}
                 key: {{ $key | quote }}
           {{- end }}
+          {{- end }}
+          {{- if .Values.apiKeyAuth.enabled }}
+          - name: AUTHENTICATION_APIKEY_ENABLED
+            value: "true"
+          - name: AUTHENTICATION_APIKEY_ALLOWED_KEYS
+            valueFrom:
+              secretKeyRef:
+                name: {{ include "weaviate.apiKeySecretName" . }}
+                key: AUTHENTICATION_APIKEY_ALLOWED_KEYS
+          - name: AUTHENTICATION_APIKEY_USERS
+            valueFrom:
+              secretKeyRef:
+                name: {{ include "weaviate.apiKeySecretName" . }}
+                key: AUTHENTICATION_APIKEY_USERS
           {{- end }}
           - name: RUNTIME_OVERRIDES_ENABLED
             value: {{ .Values.runtime_overrides.enabled | quote }}

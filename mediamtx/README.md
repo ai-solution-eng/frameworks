@@ -1,6 +1,6 @@
 # MediaMTX on HPE Private Cloud AI (dc15-0103)
 
-[MediaMTX](https://mediamtx.org) (`bluenviron/mediamtx:1.17.1`) is a ready-to-use, zero-dependency **live media router / media proxy**. It publishes, reads, proxies, records and plays back real-time video/audio across RTSP, RTMP, HLS, WebRTC, SRT and RTP. This chart deploys it on HPE Private Cloud AI and exposes it through the platform's EZUA ingress (with SSO) plus a native MetalLB endpoint.
+[MediaMTX](https://mediamtx.org) (`bluenviron/mediamtx:1.17.1`) is a ready-to-use, zero-dependency **live media router / media proxy**. It publishes, reads, proxies, records and plays back real-time video/audio across RTSP, RTMP, HLS, WebRTC, SRT and RTP. This chart deploys it on HPE Private Cloud AI and exposes it through the platform's EZUA ingress (with SSO) plus an optional native MetalLB endpoint (`streamingService.enabled`, off by default).
 
 > This is the **usage guide** ("everything we know, how to use it"). For the engineering/porting story, see **[porting.md](porting.md)**.
 
@@ -11,11 +11,41 @@ There are **two separate planes**, and this is the source of most confusion:
 | Plane | Protocol | Entry point | Auth |
 |---|---|---|---|
 | **Read / Playback (browser)** | HLS over HTTPS | `https://mediamtx.<DOMAIN>/<stream>/` | platform **SSO** (oauth2-proxy/Keycloak) |
-| **Write / Publish (ingest)** | RTSP / RTMP / SRT / WebRTC / RTP | native ports on the LB IP `10.17.32.22` | MediaMTX publish credentials (from the `mediamtx-secret`) |
-| **Read (in-cluster app/analytics)** | HLS / RTSP | `mediamtx-svc.mediamtx` | MediaMTX credentials (no SSO) |
+| **Write / Publish (ingest)** | RTSP / RTMP / SRT / WebRTC / RTP | native ports on the LB IP `10.17.32.22` (**only when `streamingService.enabled=true`; off by default**) | MediaMTX publish credentials (from the `mediamtx-secret`) |
+| **Read (in-cluster app/analytics)** | HLS / RTSP | `mediamtx-svc.mediamtx` | none (anonymous `read`; no SSO) |
 
 - **HTTPS is read-only (HLS).** You cannot push a camera over `https://` — that endpoint only serves HLS playback.
-- **Publishing uses native ports** (RTSP 8554, RTMP 1935, SRT 8890, RTP 8000/8001, WebRTC 8889/8189).
+- **Publishing uses native ports** (RTSP 8554, RTMP 1935, SRT 8890, RTP 8000/8001, WebRTC 8889/8189). The LoadBalancer that exposes them is **opt-in** (`streamingService.enabled: false` by default).
+- **SSO is enforced only at the gateway.** Direct in-cluster calls to `mediamtx-svc` (and to the LB when enabled) bypass it; see "Security model" below.
+
+## Security model
+
+- **Authentication vs. authorization:** the gateway SSO is the only authentication for the browser
+  UI and `/recordings/`, `/playback/`, `/wrtc/` routes. The recordings UI has **no per-user ACL**:
+  any logged-in PCAI user can list, download and permanently delete recordings for any stream path
+  (deletes are audit-logged with the gateway `X-Forwarded-Email`/`X-Forwarded-User` header when
+  present). Add an `AuthorizationPolicy` with claims/groups in front of the gateway if per-user
+  rights are required.
+- **In-cluster reachability:** `mediamtx-svc` exposes the HLS/RTSP/RTMP/WebRTC ports, playback
+  (9996), Control API (9997) and recordings UI (8080) as ClusterIP ports with no SSO. There is no
+  NetworkPolicy in the chart; restrict 9996/9997/8080 in your cluster if untrusted pods share the
+  namespace.
+- **Control API:** the anonymous `any` user has `read` (+ `playback` when recording is enabled)
+  only. Control API calls (`/v3/...` on 9997) require the **publish credentials** from the
+  `mediamtx-secret`. Probes are TCP checks on the API port (an unauthenticated HTTP probe would
+  get 401).
+- **Native LB ports bypass SSO:** enabling `streamingService` publishes read-capable ports on a
+  LoadBalancer, where the anonymous `any` user can read streams (publish stays credential-protected).
+  Enable only when external ffmpeg/native readers are required, and restrict the LB IP with a
+  VPN/NetworkPolicy.
+- **Recordings UI hardening:** stream paths and S3 keys are validated on every route (no
+  traversal/sibling-prefix access); local segment paths are re-validated with a realpath
+  containment check under `RECORD_LOCAL_DIR`; the `Range` header is checked against a strict byte
+  range; S3 list XML is size-capped (8 MiB, `UI_MAX_LIST_BYTES`) and DTD/ENTITY declarations are
+  rejected; POST requires `Content-Type: application/json` and same-origin `Origin`, bodies are
+  capped at 64 KiB; backend failures return generic messages (details are logged server-side);
+  `MINIO_ENDPOINT`/`PLAYBACK_API` must be `http(s)` URLs. The UI still has no CSRF tokens or
+  per-user authorization beyond the gateway session — see the residual notes in `porting.md`.
 
 ## Architecture
 
@@ -44,7 +74,10 @@ scripts/create-auth-secret.sh
 #   or non-interactive: MTX_PUBLISH_PASSWORD=password scripts/create-auth-secret.sh
 
 # 2. Install / upgrade
+#    streamingService (native LB ports) is OFF by default; enable it only if
+#    external ffmpeg/native readers are needed (it bypasses the gateway SSO).
 helm upgrade mediamtx ./mediamtx -n mediamtx -f values-pc.yaml \
+  --set streamingService.enabled=true \
   --set streamingService.loadBalancerIPs[0]=10.17.32.22
 
 # 3. Confirm
@@ -80,6 +113,7 @@ scripts/create-ipaddresspool.sh --apply
 #    verifies; if the cluster has no MetalLB, no pool can help).
 
 # 3) Edit values-pc.yaml with the snippet the script printed:
+#      streamingService.enabled: true                      # opt in to native LB ports
 #      streamingService.loadBalancerIPs: ["<new-ip>"]      # pin the IP
 #      mediamtxConfig.webrtcAdditionalHosts:
 #        - "<new-ip>"              # LB IP (in-network viewers)
@@ -296,10 +330,13 @@ cap = cv2.VideoCapture("http://mediamtx-svc.mediamtx:8888/test/index.m3u8")
    kubectl -n mediamtx logs deploy/mediamtx --tail=20 | grep -E "RTSP|path test|HLS"
    # e.g. "[path test] stream is available and online, 1 track (H264)"
    ```
-4. List paths via the Control API (in-cluster):
+4. List paths via the Control API (in-cluster; anonymous callers now get 401 — use the
+   publish credentials from the `mediamtx-secret`):
    ```bash
+   USER=$(kubectl -n mediamtx get secret mediamtx-secret -o jsonpath='{.data.publishUser}' | base64 -d)
+   PASS=$(kubectl -n mediamtx get secret mediamtx-secret -o jsonpath='{.data.publishPassword}' | base64 -d)
    kubectl -n mediamtx run api --rm -it --restart=Never --image=curlimages/curl -- \
-     http://mediamtx-svc.mediamtx:9997/v3/paths/list
+     curl -s -u "$USER:$PASS" http://mediamtx-svc.mediamtx:9997/v3/paths/list
    ```
    (You should see `test` with a `publisher`.)
 
@@ -309,18 +346,20 @@ cap = cv2.VideoCapture("http://mediamtx-svc.mediamtx:8888/test/index.m3u8")
 |---|---|---|
 | `ezua.virtualService.endpoint` | `mediamtx.<DOMAIN>` | Public HTTPS host (HLS player) |
 | `ports` | rtsp 8554, rtp 8000, rtcp 8001, rtmp 1935, hls 8888, webrtc 8889, webrtcUdp 8189, srt 8890, api 9997, metrics 9098 | MediaMTX listeners |
-| `streamingService` | LoadBalancer, IP `10.17.32.22` | Exposes native publish/read ports externally |
-| `auth` | existingSecret `mediamtx-secret`, user `admin` | publish/read credentials (injected as env, never in a ConfigMap) |
+| `streamingService` | **disabled**; LoadBalancer when enabled, IP `10.17.32.22` | Opt-in native publish/read ports (bypass the gateway SSO; anonymous read on the LB) |
+| `auth` | enabled, existingSecret `mediamtx-secret`, user `admin` | publish credentials **and** Control API credentials (injected as env, never in a ConfigMap) |
 | `upstreams.enabled/baseUrl` | false / `<upstream-ip>` | Relay/pull from an upstream MediaMTX |
 | `paths` | `all_others: { source: publisher }` | Per-path sources (publisher push or URL pull) |
 | `metrics.enabled` | false | MediaMTX `/metrics` on `:9098` |
-| `probePort` / probe `path` | `api` / `/v3/info` | Health probes (API is the stable 200 endpoint) |
+| `probePort` | `api` | Health probes are TCP checks on the API port (9997) |
 
 Full details: `values.yaml` (heavily commented).
 
 ## Troubleshooting
 
 - **`curl`/`ffplay` on the public URL → login redirect / "Input/output error"** — the public HTTPS path is SSO-protected. Use a logged-in browser, pass a token, or use the in-cluster URLs.
+- **Control API returns `401` / probes fail after tightening** — anonymous access is read/playback only; call `/v3/...` with the publish credentials (`curl -u <publishUser>:<password>`). Probes are TCP and do not need credentials.
+- **No `mediamtx-stream` LoadBalancer / no external IP** — `streamingService.enabled` is `false` by default; opt in and re-run the IPAddressPool step.
 - **Publish works ~10s then dies ("session timed out" / Broken pipe)** — ffmpeg was using RTSP/UDP; add `-rtsp_transport tcp` in the **output** section.
 - **`Option rtsp_transport not found`** — you put `-rtsp_transport tcp` in the **input** section; move it before `-f rtsp`.
 - **Root `https://mediamtx.<DOMAIN>/` shows "404 page not found"** — MediaMTX serves no root page; per-stream pages are at `/<stream>/`. A landing page is a planned improvement (porting.md).

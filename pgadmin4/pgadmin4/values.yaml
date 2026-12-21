@@ -1,3 +1,20 @@
+## PCAI / EzUA exposure
+## The VirtualService and AuthorizationPolicy are rendered from these values.
+ezua:
+  virtualService:
+    endpoint: "pgadmin4.${DOMAIN_NAME}"
+    istioGateway: "istio-system/ezaf-gateway"
+  # Gateway SSO (oauth2-proxy) in front of the pgAdmin UI/API. pgAdmin is a
+  # browser admin console; it has no token-based API clients, so gating the
+  # whole host is safe. Selector MUST match the live gateway pods
+  # (app=istio-ingressgateway,istio=ingressgateway -> istio: ingressgateway).
+  authorizationPolicy:
+    enabled: true
+    namespace: "istio-system"
+    providerName: "oauth2-proxy"
+    matchLabels:
+      istio: "ingressgateway"
+
 global:
   # Overrides the Docker registry globally for all images.
   imageRegistry: ""
@@ -219,9 +236,18 @@ secretKeys:
 ## Values in here get injected as environment variables
 ## Needed chart reinstall for apply changes
 env:
-  # can be email or nickname
-  email: admin@aie01.pcai.tryezmeral.com
-  password: Pgadmin! 
+  # Admin login identity (email address or nickname). It is NOT a secret, but
+  # do not leave a site-specific address hardcoded: leave empty to use the
+  # placeholder admin@<release>.invalid, or set a real address you control.
+  # Note: pgAdmin stores the admin user in its PVC on first boot; changing this
+  # value later does not rename an existing admin. Needed chart reinstall.
+  email: ""
+  # Admin password. Leave empty (recommended): a random 24-char password is
+  # generated on first install and reused from the release Secret on upgrade
+  # (see templates/auth-secret.yaml and NOTES.txt for retrieval). For GitOps /
+  # production, pre-create a Secret and set existingSecret above; never commit
+  # a real password here or in a tracked values file.
+  password: ""
   # pgpassfile: /var/lib/pgadmin/storage/pgadmin/file.pgpass
 
   # set context path for application (e.g. /pgadmin4/*)
@@ -251,10 +277,9 @@ envVarsFromSecrets: []
   # - array-of
   # - secret-names
 
-## Additional environment variables
-envVarsExtra:
-  - name: PGADMIN_DEFAULT_SERVER_PASSWORD
-    value: "your_postgres_password"  
+## Additional environment variables (list of env entries; use valueFrom
+## secretKeyRef for anything sensitive, never a literal password)
+envVarsExtra: []
   # - name: POSTGRES_USERNAME
   #   valueFrom:
   #     secretKeyRef:

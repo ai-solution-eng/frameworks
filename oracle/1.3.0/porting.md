@@ -70,3 +70,19 @@ The following has been edited:
     * Following [Virtual Service Instructions](https://support.hpe.com/hpesc/public/docDisplay?docId=a00aie16hen_us&page=ManageClusters/importing-applications.html) and [SSO Instructions](https://support.hpe.com/hpesc/public/docDisplay?docId=a00aie19hen_us&page=ManageClusters/sso-support-for-imported-apps.html), the following changes were also added:
         * Added **ezua** folder to **templates** folder with **cert-copy.yaml** and **virtualService.yaml** files
         * Added **authpolicy.yaml** file to **templates** folder and the corresponding values to **values.yaml**.
+
+## Security hardening (PCAI wave)
+
+- **SSO selector:** `ezua.authorizationPolicy.matchLabels` now defaults to
+  `istio: ingressgateway` (live gateway pods are labelled
+  `app=istio-ingressgateway,istio=ingressgateway`). The previous `app: oracle-db`
+  selector matched no pod in `istio-system`, so the CUSTOM policy never attached
+  and the host was ungated. The template falls back to `istio: ingressgateway` if
+  the map is emptied.
+- **Password:** `oracle_pwd` no longer defaults to `prueba123`. Empty means a random
+  password generated on first install and preserved across upgrades via `lookup` in
+  `templates/secrets.yaml`; `existingSecret` lets you supply your own Secret (key
+  `oracle_pwd`), in which case the chart does not create or overwrite a Secret. The
+  StatefulSet reads `ORACLE_PWD` from that Secret (`_helpers.tpl`).
+- **Image tag:** the default image is still `.../free:latest` (mutable); pin a
+  supported tag in environment values before production.

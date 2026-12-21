@@ -316,7 +316,10 @@ mongodbEnableAdmin: true
 mongodbAdminUsername: root
 
 ## @param mongodbAdminPassword Administrator password
-mongodbAdminPassword: "password123"
+## No working default ships: when `existingSecret` is empty this MUST be set to
+## the MongoDB root password (the chart fails render otherwise). It must match
+## `auth.rootPassword` in the MongoDB chart / the existing MongoDB deployment.
+mongodbAdminPassword: ""
 
 ## @param mongodbAuthUsername Database username (only needed if `mongodbEnableAdmin` is `false`)
 mongodbAuthUsername: ""
@@ -331,10 +334,14 @@ mongodbAuthDatabase: ""
 siteBaseUrl: /
 
 ## @param siteCookieSecret String used by cookie-parser middleware to sign cookies (Random 32 character long alphanumeric string if not set)
-siteCookieSecret: "aB3xK9mQ7vR2wL5nJ8pT4yH6cF1dG0s"
+## Empty by default: secret.yaml generates a random 32-char value (randAlphaNum)
+## when the chart manages the Secret. No working default is shipped.
+siteCookieSecret: ""
 
 ## @param siteSessionSecret String used to sign the session ID cookie by express-session middleware (Random 32 character long alphanumeric string if not set)
-siteSessionSecret: "zU8eW3rY6tI9oP2qS5fA7hD4jK1lM0n"
+## Empty by default: secret.yaml generates a random 32-char value (randAlphaNum)
+## when the chart manages the Secret. No working default is shipped.
+siteSessionSecret: ""
 
 ## @param basicAuthUsername Mongo Express web login name
 basicAuthUsername: ""
@@ -343,7 +350,16 @@ basicAuthUsername: ""
 basicAuthPassword: ""
 
 ## @param existingSecret Name of existing Secret to use
-existingSecret: ""
+## Default: `mongo-express-credentials` - a pre-created Secret holding the
+## admin password (key `mongodb-root-password`), cookie secret
+## (`site-cookie-secret`) and session secret (`site-session-secret`). The chart
+## does not create these Secrets and workloads fail closed
+## (CreateContainerConfigError) until it exists - see porting.md "Credentials".
+## Clear this to "" to let the chart create its own Secret from literal values
+## (then `mongodbAdminPassword` MUST be set; cookie/session secrets are
+## generated with randAlphaNum when empty). Setting both existingSecret and
+## literal admin/cookie/session values fails render with an explicit message.
+existingSecret: "mongo-express-credentials"
 
 ## @param existingSecretKeyMongodbAdminPassword Key in existing Secret that contains administrator password
 existingSecretKeyMongodbAdminPassword: mongodb-root-password

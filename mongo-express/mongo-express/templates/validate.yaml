@@ -1,0 +1,72 @@
+{{- /*
+Credential validation - fail closed instead of silently rendering an
+unauthenticated MongoDB URL or a known/weak default.
+
+Defaults: existingSecret="mongo-express-credentials" (no Secrets created by the
+chart; pods fail closed until the Secret exists). Literal mode: clear
+existingSecret to "" and set mongodbAdminPassword (admin mode) or the auth
+values; siteCookieSecret/siteSessionSecret may stay empty (randAlphaNum).
+
+Known-compromised values from the previous revision (the old demo admin
+password and the hardcoded cookie/session secrets) are rejected by SHA-256;
+the plaintext values are deliberately not stored here.
+*/ -}}
+{{- $compromisedHashes := list
+  "ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f"
+  "880417bf51c5b6a76216c9349b622e83a5dfa3286adadc35417cbba219440e9e"
+  "0d24ad60b7bb7ba5dd687eaf0c11a02d1bccb5248e7f065687bc1f13c9405776"
+-}}
+{{- $candidates := dict
+  "mongodbAdminPassword" .Values.mongodbAdminPassword
+  "mongodbAuthPassword" .Values.mongodbAuthPassword
+  "siteCookieSecret" .Values.siteCookieSecret
+  "siteSessionSecret" .Values.siteSessionSecret
+-}}
+{{- range $path, $value := $candidates }}
+{{- if and $value (has (sha256sum (toString $value)) $compromisedHashes) }}
+{{- fail (printf "mongo-express: %s is a credential from the previous chart revision and is considered compromised. Generate fresh values (cookie/session secrets: openssl rand -hex 24; admin password: the MongoDB root password or a rotated one) - see porting.md Credentials." $path) }}
+{{- end }}
+{{- end }}
+
+{{- $existing := .Values.existingSecret | default "" }}
+{{- $literal := list }}
+{{- range $k := list "mongodbAdminPassword" "mongodbAuthPassword" "siteCookieSecret" "siteSessionSecret" }}
+  {{- if index $.Values $k }}{{ $literal = append $literal $k }}{{ end }}
+{{- end }}
+
+{{- if $existing }}
+  {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $existing) }}
+    {{- fail (printf "mongo-express: existingSecret=%q is not a valid Kubernetes Secret name." $existing) }}
+  {{- end }}
+  {{- if $literal }}
+    {{- fail (printf "mongo-express: existingSecret=%q is set together with literal secret value(s) %s. Pick one: keep existingSecret and leave the literal secret values empty (default), or set existingSecret to an empty string and provide the literal values. See porting.md Credentials." $existing (join ", " (sortAlpha $literal))) }}
+  {{- end }}
+  {{- if .Values.mongodbEnableAdmin }}
+    {{- if not .Values.mongodbAdminUsername }}
+      {{- fail "mongo-express: mongodbEnableAdmin is true but mongodbAdminUsername is empty; with an existingSecret set mongodbAdminUsername (default root) so the chart renders the authenticated MongoDB URL." }}
+    {{- end }}
+  {{- else }}
+    {{- if not .Values.mongodbAuthUsername }}
+      {{- fail "mongo-express: mongodbEnableAdmin is false but mongodbAuthUsername is empty; set the database user that matches existingSecret." }}
+    {{- end }}
+  {{- end }}
+{{- else }}
+  {{- if .Values.mongodbEnableAdmin }}
+    {{- if not .Values.mongodbAdminUsername }}
+      {{- fail "mongo-express: mongodbEnableAdmin is true but mongodbAdminUsername is empty. Set it to the MongoDB root user (e.g. root), or point existingSecret at a pre-created Secret." }}
+    {{- end }}
+    {{- if not .Values.mongodbAdminPassword }}
+      {{- fail "mongo-express: no working credentials ship in this chart. existingSecret is empty and mongodbAdminPassword is not set, so the chart would render an UNAUTHENTICATED MongoDB URL. Either set existingSecret to a Secret holding mongodb-root-password/site-cookie-secret/site-session-secret (create it per porting.md Credentials), or set mongodbAdminPassword to the MongoDB root password (and keep mongodbAdminUsername). Cookie/session secrets may stay empty and are generated at install." }}
+    {{- end }}
+  {{- else }}
+    {{- if not .Values.mongodbAuthUsername }}
+      {{- fail "mongo-express: mongodbEnableAdmin is false but mongodbAuthUsername is empty. Set the database user (or enable admin mode / existingSecret)." }}
+    {{- end }}
+    {{- if not .Values.mongodbAuthPassword }}
+      {{- fail "mongo-express: no working credentials ship in this chart. existingSecret is empty and mongodbAuthPassword is not set, so the chart would render an UNAUTHENTICATED MongoDB URL. Set existingSecret, or set mongodbAuthUsername/mongodbAuthPassword/mongodbAuthDatabase." }}
+    {{- end }}
+    {{- if not .Values.mongodbAuthDatabase }}
+      {{- fail "mongo-express: mongodbEnableAdmin is false and existingSecret is empty but mongodbAuthDatabase is empty. Set the database name." }}
+    {{- end }}
+  {{- end }}
+{{- end }}

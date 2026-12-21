@@ -433,3 +433,40 @@ Build the OpenMetadata Deploy Pipelines Command using reindexConfig */}}
   - "/opt/openmetadata/bootstrap/openmetadata-ops.sh reindex {{ default "" .Values.openmetadata.config.reindexConfig.additionalArgs }}"
   {{- end }}
 {{- end }}
+{{/*
+Resolve one credential for the parent-managed `openmetadata-credentials` Secret.
+Order:
+  1. explicit value from values (migration / back-compat),
+  2. value already stored in openmetadata-credentials (stable across upgrades),
+  3. legacy value from the pre-hardening Secrets (so an upgraded release keeps
+     the DB/fernet/admin credentials its data was created with),
+  4. random (b64-encoded first when b64=true, for Fernet keys).
+lookup is empty under 'helm template', which is fine: the chart still renders.
+*/}}
+{{- define "openmetadata.credential" -}}
+{{- $root := .root -}}
+{{- $key := .key -}}
+{{- $explicit := .explicit | default "" -}}
+{{- $length := .length | default 32 -}}
+{{- $b64 := .b64 | default false -}}
+{{- $value := "" -}}
+{{- $existing := lookup "v1" "Secret" $root.Release.Namespace "openmetadata-credentials" -}}
+{{- if $explicit -}}
+  {{- $value = $explicit | toString -}}
+{{- else if and $existing $existing.data (hasKey $existing.data $key) -}}
+  {{- $value = index $existing.data $key | b64dec -}}
+{{- else if .legacySecret -}}
+  {{- $legacy := lookup "v1" "Secret" $root.Release.Namespace .legacySecret -}}
+  {{- if and $legacy $legacy.data (hasKey $legacy.data .legacyKey) -}}
+    {{- $value = index $legacy.data .legacyKey | b64dec -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $value -}}
+  {{- if $b64 -}}
+    {{- $value = randAlphaNum $length | b64enc -}}
+  {{- else -}}
+    {{- $value = randAlphaNum $length -}}
+  {{- end -}}
+{{- end -}}
+{{- $value -}}
+{{- end -}}

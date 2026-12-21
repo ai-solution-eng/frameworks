@@ -2,6 +2,30 @@ Qdrant {{ .Chart.AppVersion }} has been deployed successfully.
 
 The full Qdrant documentation is available at https://qdrant.tech/documentation/.
 
+{{- if include "qdrant.secretEnabled" . }}
+Authentication is enabled: every REST/gRPC request must send the API key in
+the `api-key` header.
+{{- if eq (.Values.apiKey | toJson) "true" }}
+Retrieve the generated key with:
+  kubectl --namespace {{ $.Release.Namespace }} get secret {{ include "qdrant.fullname" . }}-apikey -o jsonpath='{.data.api-key}' | base64 -d
+{{- else if include "qdrant.apiKeyFromSecret" . }}
+The API key is injected from the Secret referenced by `apiKey.valueFrom`.
+{{- else if include "qdrant.readOnlyApiKeyFromSecret" . }}
+The API key is injected from the Secret referenced by `readOnlyApiKey.valueFrom`.
+{{- end }}
+{{- if .Values.readOnlyApiKey }}
+A read-only API key is configured as well.
+{{- end }}
+{{- else if or (include "qdrant.apiKeyFromSecret" .) (include "qdrant.readOnlyApiKeyFromSecret" .) }}
+Authentication is enabled: the API key is injected from the Secret referenced
+by `apiKey.valueFrom` / `readOnlyApiKey.valueFrom`; every REST/gRPC request
+must send it in the `api-key` header.
+{{- else }}
+WARNING: no API key is configured - the Qdrant API is exposed WITHOUT
+authentication. Set `apiKey: true` (default) or point `apiKey.valueFrom` at
+an existing Secret.
+{{- end }}
+
 To forward Qdrant's ports execute one of the following commands:
   export POD_NAME=$(kubectl get pods --namespace {{ $.Release.Namespace }} -l "app.kubernetes.io/name={{ include "qdrant.name" . }},app.kubernetes.io/instance={{ $.Release.Name }}" -o jsonpath="{.items[0].metadata.name}")
 

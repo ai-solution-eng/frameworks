@@ -41,13 +41,18 @@ spec:
             name: "{{ template "harbor.core" . }}"
         - secretRef:
             name: "{{ template "harbor.core" . }}"
-        {{- if .Values.database.external.existingSecret }}
+        {{- if or (eq .Values.database.type "internal") .Values.database.external.existingSecret }}
         env:
           - name: POSTGRESQL_PASSWORD
             valueFrom:
               secretKeyRef:
+                {{- if eq .Values.database.type "internal" }}
+                name: {{ template "harbor.database" . }}
+                key: POSTGRES_PASSWORD
+                {{- else }}
                 name: {{ .Values.database.external.existingSecret }}
                 key: password
+                {{- end }}
         {{- end }}
         {{- if not (empty .Values.containerSecurityContext) }}
         securityContext: {{ .Values.containerSecurityContext | toYaml | nindent 10 }}

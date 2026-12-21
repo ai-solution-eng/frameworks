@@ -1,0 +1,32 @@
+{{- if and .Values.ezua.authorizationPolicy .Values.ezua.authorizationPolicy.enabled }}
+{{- if ne .Values.ezua.authorizationPolicy.providerName "oauth2-proxy" }}
+{{- fail (printf "ezua.authorizationPolicy.providerName must be \"oauth2-proxy\" (got %q). Istio allows one CUSTOM provider per workload and all PCAI tiles on the ingress gateway use oauth2-proxy; a different provider makes the gateway deny ALL traffic." .Values.ezua.authorizationPolicy.providerName) }}
+{{- end }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  # Shared namespace (istio-system); include the release namespace in the name
+  # so two releases with the same name in different namespaces do not collide
+  # on Helm ownership metadata.
+  name: {{ printf "%s-%s-auth-policy-%s" .Release.Name .Chart.Name .Release.Namespace }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | default "istio-system" }}
+  labels:
+    app: {{ .Release.Name }}
+    {{- include "hpe-ezua.labels" . | nindent 4 }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required" }}
+            {{- with .Values.ezua.authorizationPolicy.notPaths }}
+            notPaths:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+  selector:
+    matchLabels:
+      {{- toYaml .Values.ezua.authorizationPolicy.matchLabels | nindent 6 }}
+{{- end }}

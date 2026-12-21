@@ -202,6 +202,12 @@ configs:
 
     # -- Enable local admin user
     ## Ref: https://argo-cd.readthedocs.io/en/latest/faq/#how-to-disable-admin-user
+    # PCAI: the built-in admin account is enabled for first-run bootstrap only.
+    # Its password is generated randomly by Argo CD into the Secret
+    # argocd-initial-admin-secret (there is NO static default password). After
+    # you configure Dex/OIDC SSO and verify login, set admin.enabled: false and
+    # delete argocd-initial-admin-secret. See README.md "PCAI security
+    # hardening" for the SSO recipe.
     admin.enabled: true
 
     # -- Timeout to discover if a new manifests version got published to the repository
@@ -215,6 +221,11 @@ configs:
     statusbadge.enabled: false
 
     # Dex configuration
+    # PCAI: SSO (Dex or OIDC) is the recommended way to gate Argo CD's UI/API
+    # with an identity provider; the chart does not add an oauth2-proxy
+    # AuthorizationPolicy because the same host serves the argocd CLI and
+    # token-authenticated API clients (see README.md "PCAI security hardening"
+    # for the OIDC/Dex recipe and the optional gateway gate).
     # dex.config: |
     #   connectors:
     #     # GitHub example
@@ -609,6 +620,11 @@ configs:
     # -- Bcrypt hashed admin password
     ## Argo expects the password in the secret to be bcrypt hashed. You can create this hash with
     ## `htpasswd -nbBC 10 "" $ARGO_PWD | tr -d ':\n' | sed 's/$2y/$2a/'`
+    ## PCAI hardening: leave EMPTY (default) for Argo CD's fail-closed generated
+    ## initial admin password (argocd-initial-admin-secret). Never commit a real
+    ## password/hash in values; if you must pre-seed the admin password, supply
+    ## the bcrypt hash from your secret manager, or set
+    ## configs.secret.createSecret: false and manage argocd-secret yourself.
     argocdServerAdminPassword: ""
     # -- Admin password modification time. Eg. `"2006-01-02T15:04:05Z"`
     # @default -- `""` (defaults to current time)

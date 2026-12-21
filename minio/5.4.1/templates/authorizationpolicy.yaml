@@ -1,0 +1,33 @@
+{{- if and .Values.ezua.authorizationPolicy .Values.ezua.authorizationPolicy.enabled }}
+{{- if ne .Values.ezua.authorizationPolicy.providerName "oauth2-proxy" }}
+{{- fail (printf "ezua.authorizationPolicy.providerName must be \"oauth2-proxy\" (got %q). Istio allows one CUSTOM provider per workload and all PCAI tiles on the ingress gateway use oauth2-proxy; a different provider makes the gateway deny ALL traffic." .Values.ezua.authorizationPolicy.providerName) }}
+{{- end }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  # Shared namespace (istio-system); unique name per release so two installs
+  # do not collide on Helm ownership metadata.
+  name: {{ printf "%s-%s-console-auth-policy-%s" .Release.Name .Chart.Name .Release.Namespace }}
+  namespace: {{ .Values.ezua.authorizationPolicy.namespace | default "istio-system" }}
+  labels:
+    app: {{ template "minio.name" . }}
+    chart: {{ template "minio.chart" . }}
+    release: {{ .Release.Name }}
+    heritage: {{ .Release.Service }}
+spec:
+  action: CUSTOM
+  provider:
+    name: {{ .Values.ezua.authorizationPolicy.providerName }}
+  # Only the Console host is listed. The S3 API host (endpointApi) is NOT
+  # gated: S3 clients authenticate with access keys, so gating them with
+  # oauth2-proxy would break every S3 client. Do not add endpointApi here
+  # without migrating clients to a session-capable proxy.
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required" }}
+  selector:
+    matchLabels:
+      {{- toYaml .Values.ezua.authorizationPolicy.matchLabels | nindent 6 }}
+{{- end }}

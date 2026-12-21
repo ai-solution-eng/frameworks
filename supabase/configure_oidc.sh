@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run this script from a terminal configured with the KUBECONFIG for the AIE environment
-#  to set up OIDC for OpenWebUI programmatically.
+#  to set up OIDC for Supabase programmatically (prints the ua clientSecret
+#  to paste into the values/import form; no credential is hardcoded here).
 
 # Define the realm, client, and name of the virtual service for the AIE hosted app
 REALM="UA"

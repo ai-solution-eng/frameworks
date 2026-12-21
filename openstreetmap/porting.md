@@ -24,7 +24,7 @@ ezua:
   authorizationPolicy:
     namespace: istio-system
     providerName: oauth2-proxy
-    enabled: false                # set true to require platform SSO
+    enabled: true                 # default: require platform SSO
 ```
 
 - The VirtualService routes the endpoint to
@@ -34,8 +34,13 @@ ezua:
   `<release>-nominatim-api`, `<release>-overpass-api`, `<release>-tiler-varnish`.
 - The AuthorizationPolicy (`action: CUSTOM`, provider `oauth2-proxy`, matching
   the endpoint host) is created in `istio-system` — the importing user needs
-  RBAC there. `enabled: false` (default) serves the app anonymously, no
-  default-deny; `true` gates it behind platform SSO.
+  RBAC there. **`enabled: true` is now the default**: the whole gateway endpoint
+  (OSM web/API, Nominatim, Overpass, tiler, etc.) is gated behind platform SSO.
+  Set `ezua.authorizationPolicy.enabled: false` **only** if public/anonymous
+  tile or API clients must reach the stack — disabling it serves the app
+  **anonymously** through the gateway (verified on dc15: no gateway default-deny
+  without the policy) and exposes every route the VirtualService forwards. Do
+  not disable it on a shared or internet-reachable cluster.
 
 ### Storage
 
@@ -53,10 +58,17 @@ ezua:
   are skipped by the PCAI Import path.
 - `s3.minio.accessKey/secretKey` are both the server's
   `MINIO_ROOT_USER/MINIO_ROOT_PASSWORD` and consumers'
-  `AWS_ACCESS_KEY_ID/SECRET_ACCESS_KEY` (single source; demo creds — rotate).
-  The endpoint (`http://<release>-minio.<ns>.svc.cluster.local:9000`) is
-  computed in-chart by `osm-seed.s3Endpoint`; the external `s3.minio.endpoint`
-  value was removed.
+  `AWS_ACCESS_KEY_ID/SECRET_ACCESS_KEY` (single source). **No working default
+  ships**: both values are empty by default and the previous demo pair is
+  rejected by `templates/validate.yaml`. **The render fails closed when
+  `s3.provider: minio` and either value is empty**: the pinned MinIO image
+  silently falls back to known default root credentials when the root env vars
+  are empty/invalid, so the chart refuses to render instead. Set a generated
+  pair via `bash scripts/generate-values.sh` (see Credentials), or set
+  `s3.provider: aws` with your AWS credentials to run without bundled MinIO.
+  The endpoint (`http://<release>-minio.<ns>.svc.cluster.local:9000`)
+  is computed in-chart by `osm-seed.s3Endpoint`; the external
+  `s3.minio.endpoint` value was removed.
 - Helpers `osm-seed.s3Env` / `osm-seed.s3Creds` inject `AWS_S3_BUCKET` (s3://
   style), `AWS_S3_BUCKET_NAME`, creds and `AWS_ENDPOINT_URL`/`AWS_ENDPOINT`
   into every S3-consuming workload — **only when provider=minio**. Wired into:
@@ -65,6 +77,74 @@ ezua:
   changesets-dump (`DUMP_CLOUD_URL` → `s3://openstreetmap/db.dump`),
   replication jobs, db backup cronjobs, taginfo processor. `provider: aws`
   renders exactly upstream behavior (zero endpoint artifacts, no MinIO).
+
+### Credentials (security hardening)
+
+**No working credentials ship in this chart.** The previous revision contained
+demo values (MinIO root pair, short Postgres demo passwords, a demo
+`NOMINATIM_PASSWORD`, `TM_SECRET`, TM consumer key/secret, a demo
+`OHSOME_STATS_TOKEN`, web OAuth client/key, OSMCha/level0 OAuth credentials,
+tiler-cache S3 keys; the old values are recorded only as SHA-256 hashes in
+`templates/validate.yaml`). All defaults are now empty
+or non-secret placeholders, and `templates/validate.yaml` rejects the old demo
+values, short non-empty secrets, a half-set Rails credentials pair, and (when
+`s3.provider: minio`) any render where `s3.minio.accessKey`/`secretKey` are not
+both supplied. **The bundled MinIO render fails closed** because the pinned
+MinIO image silently falls back to known default root credentials when the root
+env vars are empty/invalid; use `s3.provider: aws` + AWS credentials to run
+without bundled MinIO. Other empty credential defaults render but **fail closed
+at runtime** (Postgres init/consumers fail, OAuth/mail login is unconfigured)
+and `NOTES.txt` prints the warnings.
+
+Generate a values snippet for the internal stack:
+
+```sh
+# from the chart directory (or after extracting the package)
+bash scripts/generate-values.sh --output osm-seed-values.yaml   # mode 600
+chmod 600 osm-seed-values.yaml
+helm upgrade --install osm-seed ./1.0.0 -n osm-seed -f osm-seed-values.yaml
+```
+
+The snippet sets random values for: `s3.minio.accessKey/secretKey`,
+`db/tilerDb/tmDb/tmApi/osmchaDb` Postgres passwords,
+`nominatimApi.env.NOMINATIM_PASSWORD`, `tmApi.env.TM_SECRET`,
+`TM_CONSUMER_KEY/SECRET`, `OHSOME_STATS_TOKEN`, `osmchaApi.env`
+(`DJANGO_SECRET_KEY`, `OAUTH2_OSM_KEY/SECRET`) and `level0.env`
+(`OAUTH2_CLIENT_ID/SECRET`). Output contains live credentials - never commit
+it; pass it to the Import Framework values form instead.
+
+Left for you to fill (external integrations; the script leaves them unchanged):
+- `web.env.OAUTH_CLIENT_ID` / `OAUTH_KEY` - OAuth2 application for website
+  login (register the app in your OSM website/IdP; empty disables login);
+- `web.env.MAILER_USERNAME` / `MAILER_PASSWORD` / `MAILER_FROM` - SMTP;
+- `web.env.RAILS_MASTER_KEY` + `RAILS_CREDENTIALS_YML_ENC` - optional pair;
+  both empty keeps the image's build-time demo credentials (local demo only),
+  one set without the other fails render;
+- `tmApi.env.TM_SMTP_*` for TM mail; `tilerServer.env.TILER_CACHE_AWS_*` only
+  for the s3 tile-cache variant (file cache needs none).
+
+Register the generated TM/OSMCha/L0 OAuth consumer keys with the matching
+OAuth2 clients before relying on login/editing. For a pure demo, existing
+deployments can keep their old values, but see rotation below.
+
+### Rotation (any deployment that used the old demo credentials)
+
+The old values are in git history (and in the old archives), so treat them as
+compromised for any deployed instance and rotate:
+- MinIO root pair (`s3.minio.accessKey/secretKey`): create a new pair, update
+  values, restart MinIO + consumers; check bucket data before removing old keys.
+- Postgres passwords: `db.env.POSTGRES_PASSWORD`, `tilerDb`,
+  `tmDb`/`tmApi`, `nominatimApi.env.NOMINATIM_PASSWORD`,
+  `osmchaDb.env.POSTGRES_PASSWORD` (change in Postgres where already initialised).
+- Tasking Manager: `TM_SECRET`, `TM_CONSUMER_KEY/SECRET`, `OHSOME_STATS_TOKEN`,
+  `TM_SMTP_PASSWORD`; OSM website: `OAUTH_CLIENT_ID/OAUTH_KEY`,
+  `MAILER_PASSWORD`, `RAILS_MASTER_KEY/RAILS_CREDENTIALS_YML_ENC`.
+- OSMCha: `DJANGO_SECRET_KEY`, `OAUTH2_OSM_KEY/SECRET`; level0:
+  `OAUTH2_CLIENT_ID/OAUTH2_CLIENT_SECRET`; tiler-cache S3 keys
+  (`TILER_CACHE_AWS_*`) if ever enabled.
+
+Also re-check exposure: with `ezua.authorizationPolicy.enabled: true` (default)
+the gateway is gated; the old default (`false`) exposed the stack anonymously.
 
 ### Corporate wall (CA bundle + proxy)
 
@@ -233,9 +313,13 @@ the DB lands on the PVC.
   https://osm-seed.github.io/osm-seed-chart). `Chart.yaml` keeps
   `apiVersion: v1` (upstream chartpress CI compatibility) and sets the version
   explicitly (upstream fills it at publish time).
-- Packaged as `osm-seed-<version>.tgz` at the repo root and imported via the
-  PCAI **Import Framework** button. Bump the version in `Chart.yaml` for every
-  re-import — PCAI rejects re-uploading the same application name + version.
+- Packaged as `osm-seed-<version>.tgz` (and the byte-identical `.tar.gz`) at
+  the repo root and imported via the PCAI **Import Framework** button. Bump the
+  version in `Chart.yaml` for every re-import — PCAI rejects re-uploading the
+  same application name + version. Both tracked archives were rebuilt from
+  `1.0.0/` after the credential hardening (they now carry the sanitized
+  `values.yaml`, `templates/validate.yaml`, `scripts/generate-values.sh` and
+  `templates/NOTES.txt`).
 - Verified with `helm lint` and `helm template` (default + all-toggles-on
   renders, 55 resources: 1 VirtualService, 1 AuthorizationPolicy, 10
   Deployments, 8 StatefulSets, 2 CronJobs, 19 Services, 8 PVCs, 3
@@ -248,12 +332,14 @@ the DB lands on the PVC.
   paths surface failure classes that upgrade-style installs mask — hence the
   render audits on every change.
 - Values to override at import time: PVC sizes and
-  `persistenceDisk.storageClassName`; demo credentials (`db.env.POSTGRES_PASSWORD`,
-  `tmDb`/`tmApi`, `osmchaApi.env` OAuth/Django secrets, `web.env`
-  OAUTH/MAILER/RAILS_*); exposure (`ezua.virtualService.destinationService`/
-  `destinationPort`, `ezua.authorizationPolicy.enabled: true` for SSO); images
-  for restricted registries. Resource footprint is heavy by design — scale down
-  or disable components via `*.enabled`.
+  `persistenceDisk.storageClassName`; credentials (run
+  `bash scripts/generate-values.sh`; defaults are empty, the bundled-MinIO
+  render fails closed until its root pair is supplied, and other empty secrets
+  fail closed at runtime - see Credentials); exposure (`ezua.virtualService.destinationService`/
+  `destinationPort`; `ezua.authorizationPolicy.enabled: true` is the default -
+  set false only for public/anonymous clients, which exposes the whole stack);
+  images for restricted registries. Resource footprint is heavy by design —
+  scale down or disable components via `*.enabled`.
 - Serving path is fully self-contained: all workloads and data on PVCs, bundled
   MinIO, ezaf-gateway + oauth2-proxy. Internet is used only for one-time data
   imports, optional replication diffs (osm-fr), image pulls (node-cached), and

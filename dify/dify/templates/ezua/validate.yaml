@@ -1,0 +1,41 @@
+{{- /*
+PCAI hardening validation for Dify.
+
+  1. The AuthorizationPolicy selector must match the ingress gateway workloads
+     (istio: ingressgateway). "component: proxy" matched nothing and left the
+     policy inert.
+  2. externalS3 must not silently render without credentials: if externalS3 is
+     enabled without useIAM and without externalSecret, accessKey/secretKey
+     must be supplied at deploy time (never in tracked values).
+  3. The site-specific S3 key pair that shipped in earlier revisions is
+     rejected (compared by SHA-256; plaintext is not stored).
+*/ -}}
+{{- $ml := .Values.ezua.authorizationPolicy.matchLabels | default dict }}
+{{- if ne (index $ml "istio" | default "") "ingressgateway" }}
+{{- fail (printf "dify: ezua.authorizationPolicy.matchLabels must select the ingress gateway (istio: ingressgateway); got %v. A selector such as component: proxy never matches the gateway and leaves the AuthorizationPolicy inert." $ml) }}
+{{- end }}
+
+{{- $compromisedHashes := list
+  "019973378bd31ba8ff3f207221a7128ca596480f7c381c4f3f537b6d2a30c585"
+  "da6e6810f1eadc445855bc83ba2cf8408edca3f0f4973c208875532842af621d"
+-}}
+{{- $s3 := .Values.externalS3 | default dict }}
+{{- range $k := list "accessKey" "secretKey" }}
+  {{- $v := index $s3 $k | default "" | toString }}
+  {{- if and $v (has (sha256sum $v) $compromisedHashes) }}
+    {{- fail (printf "dify: externalS3.%s is a site credential from the previous chart revision and is considered compromised. Remove it from tracked values, rotate it at the local-s3/VAST side, and supply keys at deploy time from the untracked local-s3-secret overlay (or externalSecret/useIAM). See README Credentials." $k) }}
+  {{- end }}
+{{- end }}
+{{- if $s3.enabled }}
+  {{- if and (not $s3.useIAM) (not .Values.externalSecret.enabled) }}
+    {{- if or (not $s3.accessKey) (not $s3.secretKey) }}
+      {{- fail "dify: externalS3.enabled is true but externalS3.accessKey/secretKey are empty. Do not commit keys to tracked values: create an untracked overlay from the local-s3 secret (kubectl -n ezdata-system get secret local-s3-secret -o jsonpath='{.data.access-key}' | base64 -d) and pass it with -f, or enable externalSecret / useIAM. See README Storage and Credentials." }}
+    {{- end }}
+    {{- if lt (len (toString $s3.accessKey)) 8 }}
+      {{- fail "dify: externalS3.accessKey is too short; supply the real key from the local-s3 secret (or externalSecret/useIAM)." }}
+    {{- end }}
+    {{- if lt (len (toString $s3.secretKey)) 8 }}
+      {{- fail "dify: externalS3.secretKey is too short; supply the real key from the local-s3 secret (or externalSecret/useIAM)." }}
+    {{- end }}
+  {{- end }}
+{{- end }}

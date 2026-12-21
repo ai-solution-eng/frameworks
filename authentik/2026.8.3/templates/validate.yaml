@@ -1,0 +1,3 @@
+{{- if and .Values.authentik.enabled (not .Values.postgresql.enabled) (not .Values.authentik.postgresql.password) (not .Values.authentik.existingSecret.secretName) }}
+{{- fail "authentik: postgresql.enabled is false but neither authentik.postgresql.password nor authentik.existingSecret.secretName is set. Provide the external database password (or existing config secret); the chart no longer ships a default password." }}
+{{- end }}
