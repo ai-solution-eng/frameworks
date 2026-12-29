@@ -14,6 +14,10 @@ ezua:
 clusterDomain: cluster.local
 annotations: {}
 
+### Set non-root User 
+runtime:
+  home: /home/aitk
+  user: aitk
 # Persistent storage for AI Toolkit.
 # AI Toolkit keeps all of its state on disk. Without persistence a pod restart
 # loses the job database, uploaded datasets, trained models, configs and the
@@ -65,11 +69,11 @@ replicaCount: 1
 
 # This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
 image:
-  repository: osdn/ai-toolkit
+  repository: ghcr.io/ai-solution-eng/ai-toolkit
   # This sets the pull policy for images.
   pullPolicy: Always
   # Overrides the image tag whose default is the chart appVersion.
-  tag: latest
+  # tag: latest
 
 # This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
 imagePullSecrets: []
