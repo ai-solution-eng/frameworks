@@ -16,10 +16,9 @@ endpoint for Argo CD's HTTPS base URL unless `configs.cm.url` overrides it.
 Test the browser callback, CLI authentication, and any Git webhooks that use
 the gateway. Keep alternate external routes disabled for this deployment.
 
-Chart `7.8.28` uses Argo CD `v2.14.21`, the final 2.14 patch. That series has
-reached end of life. Moving to a supported 3.x version requires reviewing the
-RBAC, resource tracking, and Dex changes against the deployment.
-[Argo CD 2.14.21 release notes](https://github.com/argoproj/argo-cd/releases/tag/v2.14.21)
+Chart `7.8.28` uses Argo CD `v2.14.9`. The application upgrade is deferred.
+Moving from the end-of-life 2.14 series to a supported release requires reviewing
+the RBAC, resource tracking, and Dex changes against the deployment.
 [Argo CD 2.14 to 3.0 upgrade guide](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/2.14-3.0/)
 
 ## VirtualService.yaml
