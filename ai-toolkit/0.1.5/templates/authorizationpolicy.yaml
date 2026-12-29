@@ -1,0 +1,22 @@
+{{- $host := required "Set ezua.virtualService.endpoint" .Values.ezua.virtualService.endpoint }}
+{{- $policy := .Values.ezua.authorizationPolicy | default dict }}
+{{- if not $policy.matchLabels }}
+{{- fail "Set ezua.authorizationPolicy.matchLabels to select the ingress gateway" }}
+{{- end }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ printf "%s-auth-policy" (include "ai-toolkit.fullname" .) }}
+  namespace: {{ required "Set ezua.authorizationPolicy.namespace" $policy.namespace | quote }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $policy.matchLabels | nindent 6 }}
+  action: CUSTOM
+  provider:
+    name: {{ required "Set ezua.authorizationPolicy.providerName" $policy.providerName | quote }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ $host | quote }}

@@ -1,7 +1,7 @@
 apiVersion: networking.istio.io/v1alpha3
 kind: VirtualService
 metadata:
-  name: {{ printf "%s-%s-virtual-service" .Release.Name .Chart.Name }}
+  name: {{ printf "%s-virtual-service" .Chart.Name }}
   namespace: {{ .Release.Namespace }}
 spec:
   gateways:
@@ -16,6 +16,6 @@ spec:
         uri: /
       route:
         - destination:
-            host: {{ .Chart.Name }}.{{ .Release.Namespace }}.svc.cluster.local
+            host: {{ printf "%s.%s.%s" (include "ai-toolkit.fullname" .) .Release.Namespace "svc.cluster.local" | quote }}
             port:
               number: {{ .Values.service.port }}

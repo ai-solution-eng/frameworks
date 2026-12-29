@@ -4,6 +4,7 @@ metadata:
   name: "{{ include "ai-toolkit.fullname" . }}-test-connection"
   labels:
     {{- include "ai-toolkit.labels" . | nindent 4 }}
+    {{- include "ai-toolkit.hpe-ezua.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": test
 spec:
