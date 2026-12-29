@@ -3,7 +3,24 @@
 https://github.com/HPEEzmeral/byoa-tutorials/tree/main/tutorial#configure-application-endpointvirtualservice
 
 ### Notes
-SSO is not applied for now. 
+
+The PCAI gateway uses a host-scoped `CUSTOM` AuthorizationPolicy with
+`oauth2-proxy`. The policy renders with the VirtualService and uses the same
+endpoint. Verify the policy namespace and gateway workload selector on PCAI.
+Argo CD still manages its own users and roles. Configure and verify an Argo CD
+OIDC administrator before disabling the built-in admin account.
+
+For a PCAI import, include the literal `ezua.virtualService.endpoint:
+"argo-cd.${DOMAIN_NAME}"` in `EzAppConfig.spec.values`. The chart uses this
+endpoint for Argo CD's HTTPS base URL unless `configs.cm.url` overrides it.
+Test the browser callback, CLI authentication, and any Git webhooks that use
+the gateway. Keep alternate external routes disabled for this deployment.
+
+Chart `7.8.28` uses Argo CD `v2.14.21`, the final 2.14 patch. That series has
+reached end of life. Moving to a supported 3.x version requires reviewing the
+RBAC, resource tracking, and Dex changes against the deployment.
+[Argo CD 2.14.21 release notes](https://github.com/argoproj/argo-cd/releases/tag/v2.14.21)
+[Argo CD 2.14 to 3.0 upgrade guide](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/2.14-3.0/)
 
 ## VirtualService.yaml
 
@@ -12,11 +29,12 @@ apiVersion: networking.istio.io/v1alpha3
 kind: VirtualService
 metadata:
   name: {{ printf "%s-%s-virtual-service" .Release.Name .Chart.Name }}
+  namespace: {{ include "argo-cd.namespace" . }}
 spec:
   gateways:
-    - {{ .Values.ezua.virtualService.istioGateway | required ".Values.ezua.virtualService.istioGateway is required !\n" }}
+    - {{ required "Set ezua.virtualService.istioGateway" .Values.ezua.virtualService.istioGateway | quote }}
   hosts:
-    - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required !\n" }}
+    - {{ required "Set ezua.virtualService.endpoint" .Values.ezua.virtualService.endpoint | quote }}
   http:
     - match:
         - uri:
@@ -25,11 +43,9 @@ spec:
         uri: /
       route:
         - destination:
-            # Insert target service name here
-            host: {{ template "argo-cd.server.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+            host: {{ printf "%s.%s.svc.cluster.local" (include "argo-cd.server.fullname" .) (include "argo-cd.namespace" .) | quote }}
             port:
-              # Insert target service port number here
-              number: {{ .Values.service.port }}
+              number: {{ .Values.server.service.servicePortHttp }}
 
 ```
 
@@ -52,9 +68,11 @@ ezua:
     endpoint: "argo-cd.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
 
-### Added for virtualService
-service:
-  port: 80
+  authorizationPolicy:
+    namespace: istio-system
+    providerName: oauth2-proxy
+    matchLabels:
+      istio: ingressgateway
 
 configs:
 ...

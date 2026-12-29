@@ -1,0 +1,21 @@
+{{- $policy := .Values.ezua.authorizationPolicy | default dict }}
+{{- if not $policy.matchLabels }}
+{{- fail "Set ezua.authorizationPolicy.matchLabels to select the ingress gateway" }}
+{{- end }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ printf "%s-%s-auth-policy" .Release.Namespace (include "argo-cd.server.fullname" .) }}
+  namespace: {{ required "Set ezua.authorizationPolicy.namespace" $policy.namespace | quote }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $policy.matchLabels | nindent 6 }}
+  action: CUSTOM
+  provider:
+    name: {{ required "Set ezua.authorizationPolicy.providerName" $policy.providerName | quote }}
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ required "Set ezua.virtualService.endpoint" .Values.ezua.virtualService.endpoint | quote }}

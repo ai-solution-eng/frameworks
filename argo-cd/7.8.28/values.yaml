@@ -7,10 +7,11 @@ ezua:
   virtualService:
     endpoint: "argo-cd.${DOMAIN_NAME}"
     istioGateway: "istio-system/ezaf-gateway"
-
-### Added for virtualService
-service:
-  port: 80
+  authorizationPolicy:
+    namespace: istio-system
+    providerName: oauth2-proxy
+    matchLabels:
+      istio: ingressgateway
 
 # -- Provide a name in place of `argocd`
 nameOverride: argocd

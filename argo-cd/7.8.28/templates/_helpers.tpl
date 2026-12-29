@@ -200,9 +200,10 @@ Argo Configuration Preset Values (Influenced by Values configuration)
 */}}
 {{- define "argo-cd.config.cm.presets" -}}
 {{- $presets := dict -}}
-{{- $_ := set $presets "url" (printf "https://%s" .Values.global.domain) -}}
+{{- $publicURL := printf "https://%s" .Values.ezua.virtualService.endpoint -}}
+{{- $_ := set $presets "url" $publicURL -}}
 {{- if eq (toString (index .Values.configs.cm "statusbadge.enabled")) "true" -}}
-{{- $_ := set $presets "statusbadge.url" (printf "https://%s/" .Values.global.domain) -}}
+{{- $_ := set $presets "statusbadge.url" (printf "%s/" (default $publicURL .Values.configs.cm.url | trimSuffix "/")) -}}
 {{- end -}}
 {{- if .Values.configs.styles -}}
 {{- $_ := set $presets "ui.cssurl" "./custom/custom.styles.css" -}}
