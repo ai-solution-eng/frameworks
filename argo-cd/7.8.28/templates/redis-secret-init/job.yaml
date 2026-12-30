@@ -17,6 +17,7 @@ spec:
   template:
     metadata:
       labels:
+        sidecar.istio.io/inject: "false" # or "true"
         {{- include "argo-cd.labels" (dict "context" . "component" .Values.redisSecretInit.name "name" .Values.redisSecretInit.name) | nindent 8 }}
         {{- with (mergeOverwrite (deepCopy .Values.global.podLabels) .Values.redisSecretInit.podLabels) }}
           {{- toYaml . | nindent 8 }}

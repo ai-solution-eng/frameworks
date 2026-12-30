@@ -2,11 +2,12 @@ apiVersion: networking.istio.io/v1alpha3
 kind: VirtualService
 metadata:
   name: {{ printf "%s-%s-virtual-service" .Release.Name .Chart.Name }}
+  namespace: {{ include "argo-cd.namespace" . }}
 spec:
   gateways:
-    - {{ .Values.ezua.virtualService.istioGateway | required ".Values.ezua.virtualService.istioGateway is required !\n" }}
+    - {{ required "Set ezua.virtualService.istioGateway" .Values.ezua.virtualService.istioGateway | quote }}
   hosts:
-    - {{ .Values.ezua.virtualService.endpoint | required ".Values.ezua.virtualService.endpoint is required !\n" }}
+    - {{ required "Set ezua.virtualService.endpoint" .Values.ezua.virtualService.endpoint | quote }}
   http:
     - match:
         - uri:
@@ -15,8 +16,6 @@ spec:
         uri: /
       route:
         - destination:
-            # Insert target service name here
-            host: {{ template "argo-cd.server.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+            host: {{ printf "%s.%s.svc.cluster.local" (include "argo-cd.server.fullname" .) (include "argo-cd.namespace" .) | quote }}
             port:
-              # Insert target service port number here
-              number: {{ .Values.service.port }}
+              number: {{ .Values.server.service.servicePortHttp }}
